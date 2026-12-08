@@ -136,4 +136,9 @@ class ModelTest {
             run.execute { @Suppress("UNCHECKED_CAST") (done as android.os.OutcomeReceiver<Any?, android.health.connect.HealthConnectException>).onResult(null) }
         }
     }
+
+    @Test fun impossibleNumbersAreSkipped() { // a bad cloud value must not crash every launch
+        assertEquals(1, decode("90000,Water,250;-1,Water,250;3600,Water,-5;3600,Water,0;3600,Water,250").size)
+        assertEquals("28800,Water,250", logOf(mapOf("90000,Water,250" to 5L, "-1,Water,250" to 5L, "28800,Water,250" to 5L)))
+    }
 }

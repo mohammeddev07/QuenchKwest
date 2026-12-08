@@ -97,7 +97,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
 
     fun change(d: LocalDate, old: Entry?, new: Entry?, goal: Int = store.goalOn(d)) {
         val capped = if (new != null && d == LocalDate.now()) new.copy(at = minOf(new.at, LocalTime.now().withNano(0))) else new
-        store.putDay(d, encode(replaceEntry(store.day(d), old, capped)), goal)
+        store.change(d, old, capped, goal)
         rev++; onChanged()
     }
     fun delete(d: LocalDate, e: Entry) {

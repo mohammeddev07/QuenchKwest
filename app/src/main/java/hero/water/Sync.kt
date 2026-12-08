@@ -2,6 +2,7 @@ package hero.water
 
 import android.app.Activity
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -80,7 +81,10 @@ object Sync {
                 "goal" to p.goalMl, "reminders" to p.reminders, "units" to p.units.name, "at" to maxOf(store.profileStamp(), 1L),
             ))
         }
-        Store.changed = { d, marks -> if (d == null) pushProfile() else pushDay(d, marks) }
+        // Days wait for the first merge: pushing before it would overwrite the cloud's "log" with drinks this device
+        // hasn't received yet. Whatever changes meanwhile is picked up by that merge.
+        var first = true
+        Store.changed = { d, marks -> if (d == null) pushProfile() else if (!first) pushDay(d, marks) }
 
         // Both listeners include metadata changes and ignore cache-only snapshots until the server has answered once:
         // a fresh device's empty cache must never be mistaken for "the cloud has nothing".
@@ -103,7 +107,6 @@ object Sync {
             }
         }
 
-        var first = true
         listeners += days.addSnapshotListener(MetadataChanges.INCLUDE) { snap, _ ->
             if (snap == null || (first && snap.metadata.isFromCache)) return@addSnapshotListener
             var changed = false
@@ -113,21 +116,25 @@ object Sync {
             for (doc in docs) {
                 if (doc.metadata.hasPendingWrites()) continue // our own write echoing back; other docs in this batch still count
                 val d = runCatching { LocalDate.parse(doc.id) }.getOrNull() ?: continue
-                val remote = mergeMarks(marksOf(doc.getString("log") ?: ""), marksIn(doc))
-                val local = store.marks(d)
-                val merged = mergeMarks(local, remote)
-                val at = doc.getLong("at") ?: 0
-                val before = store.rawDay(d)
-                val cloudGoal = doc.getLong("goal")?.toInt()
-                val goal = if (at > store.dayStamp(d)) cloudGoal ?: before.second else before.second // newer side's goal
-                if (merged != local || goal != before.second) {
-                    store.applyDay(d, merged, goal, maxOf(at, store.dayStamp(d)))
-                    if (store.rawDay(d) != before) changed = true
+                try {
+                    val remote = mergeMarks(marksOf(doc.getString("log") ?: ""), marksIn(doc))
+                    val local = store.marks(d)
+                    val merged = mergeMarks(local, remote)
+                    val at = doc.getLong("at") ?: 0
+                    val before = store.rawDay(d)
+                    val cloudGoal = doc.getLong("goal")?.toInt()
+                    val goal = if (at > store.dayStamp(d)) cloudGoal ?: before.second else before.second // newer side's goal
+                    if (merged != local || goal != before.second) {
+                        store.applyDay(d, merged, goal, maxOf(at, store.dayStamp(d)))
+                        if (store.rawDay(d) != before) changed = true
+                    }
+                    val missing = newer(merged, remote)
+                    // Strictly newer only: equal stamps with different goals must not ping-pong.
+                    val goalStale = store.dayStamp(d) > at && store.rawDay(d).first.isNotEmpty() && goal != cloudGoal
+                    if (missing.isNotEmpty() || goalStale) pushDay(d, missing)
+                } catch (e: RuntimeException) { // a field of the wrong type: skip that day, keep syncing the rest
+                    Log.w("WaterHero", "Unreadable cloud day $d", e)
                 }
-                val missing = newer(merged, remote)
-                // Strictly newer only: equal stamps with different goals must not ping-pong.
-                val goalStale = store.dayStamp(d) > at && store.rawDay(d).first.isNotEmpty() && goal != cloudGoal
-                if (missing.isNotEmpty() || goalStale) pushDay(d, missing)
             }
             if (first) { // days this device has that the cloud doesn't yet (logged while signed out, or never synced)
                 val remote = snap.documents.map { it.id }.toSet()

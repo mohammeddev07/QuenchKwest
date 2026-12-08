@@ -153,7 +153,9 @@ fun decode(s: String): List<Entry> = s.split(";").mapNotNull { part ->
     val p = part.split(",")
     if (p.size != 3) return@mapNotNull null
     val drink = Drink.entries.firstOrNull { it.name == p[1] } ?: return@mapNotNull null
-    Entry(LocalTime.ofSecondOfDay(p[0].toLongOrNull() ?: return@mapNotNull null), drink, p[2].toIntOrNull() ?: return@mapNotNull null)
+    val at = p[0].toLongOrNull()?.takeIf { it in 0..86399 } ?: return@mapNotNull null
+    val ml = p[2].toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+    Entry(LocalTime.ofSecondOfDay(at), drink, ml)
 }
 
 /** SharedPreferences: one profile, today's entries (dropped when the date changes). */
@@ -204,11 +206,15 @@ class Store(context: Context) {
     fun day(d: LocalDate): List<Entry> { migrate(); return decode(p.getString("log_$d", "")!!) }
     fun today() = day(LocalDate.now())
 
-    fun saveToday(entries: List<Entry>, goal: Int) = putDay(LocalDate.now(), encode(entries), goal)
+    /**
+     * Add, edit or delete one drink (see [replaceEntry]). Starts from the stored day, never from a screen's list:
+     * that can lag behind the notification, widget or sync, and saving it would delete their drinks.
+     */
+    fun change(d: LocalDate, old: Entry?, new: Entry?, goal: Int = goalOn(d)) =
+        replaceEntry(day(d), old, new).also { putDay(d, encode(it), goal) }
 
     /** Logs a drink from outside the app (notification, widget). */
-    fun addNow(drink: Drink, ml: Int, goal: Int) =
-        replaceEntry(today(), null, Entry(LocalTime.now().withNano(0), drink, ml)).also { saveToday(it, goal) }
+    fun addNow(drink: Drink, ml: Int, goal: Int) = change(LocalDate.now(), null, Entry(LocalTime.now().withNano(0), drink, ml), goal)
 
     /**
      * A change made on this device: writes one day's log and records what was added or removed.

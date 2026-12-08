@@ -143,40 +143,49 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     var slosh by remember { mutableIntStateOf(0) }
     var catAnim by remember { mutableStateOf<CatAnim?>(null) } // one-shot override; null = idle/sleep by time of day
     var burst by remember { mutableIntStateOf(0) }
-    var editing by remember { mutableStateOf<Entry?>(null) }
+    var editing by remember { mutableStateOf<Pair<LocalDate, Entry>?>(null) } // with the day the drink is on
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
     val total = entries.sumOf { it.effectiveMl }
     val progress = total / p.goalMl.toFloat()
-    fun commit(list: List<Entry>) { store.saveToday(list, p.goalMl); entries = list }
+    // Re-reads today, keeping the ids of rows already on screen so only real changes animate.
+    fun reload() {
+        val shown = entries.toMutableList()
+        day = LocalDate.now()
+        entries = store.today().map { e ->
+            val i = shown.indexOfFirst { it.at == e.at && it.drink == e.drink && it.ml == e.ml }
+            if (i < 0) e else e.copy(id = shown.removeAt(i).id)
+        }
+        rev++
+    }
+    fun change(on: LocalDate, old: Entry?, new: Entry?) =
+        store.change(on, old, new, if (on == LocalDate.now()) p.goalMl else store.goalOn(on)).also { reload() }
 
     fun add(d: Drink, ml: Int) {
+        val on = LocalDate.now()
         val e = Entry(LocalTime.now().withNano(0), d, ml)
-        val wasDone = total >= p.goalMl
-        val firstToday = entries.isEmpty()
-        val next = replaceEntry(entries, null, e)
-        val added = next.first { it.id == e.id } // may be a second later than e
-        commit(next)
+        val before = store.today()
+        val wasDone = before.sumOf { it.effectiveMl }
+        val added = change(on, null, e).first { it.id == e.id } // may be a second later than e
         store.last = d to ml
         slosh++; catAnim = CatAnim.Jump
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        if (!wasDone && total + e.effectiveMl >= p.goalMl) burst++
+        if (wasDone < p.goalMl && wasDone + e.effectiveMl >= p.goalMl) burst++
         scope.launch {
             snack.currentSnackbarData?.dismiss()
-            val msg = if (firstToday) "🔥 ${currentStreak(history.keys + LocalDate.now())}-day streak! Added ${p.units.format(ml)}" else "Added ${p.units.format(ml)} ${d.label.lowercase()}"
+            val msg = if (before.isEmpty()) "🔥 ${currentStreak(history.keys + on)}-day streak! Added ${p.units.format(ml)}" else "Added ${p.units.format(ml)} ${d.label.lowercase()}"
             if (snack.showSnackbar(msg, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                commit(replaceEntry(entries, added, null))
+                change(on, added, null)
         }
     }
-    fun remove(e: Entry) {
-        val before = entries
-        commit(replaceEntry(entries, e, null))
+    fun remove(on: LocalDate, e: Entry) {
+        change(on, e, null)
         scope.launch {
             snack.currentSnackbarData?.dismiss()
             if (snack.showSnackbar("Removed ${p.units.format(e.ml)} ${e.drink.label.lowercase()}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                commit(before)
+                change(on, null, e) // put back just this one
         }
     }
 
@@ -202,7 +211,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
             }
             items(entries.reversed(), key = { it.id }) { e ->
-                LogRow(e, p.units, Modifier.animateItem(), onEdit = { editing = e }) { remove(e) }
+                LogRow(e, p.units, Modifier.animateItem(), onEdit = { editing = day to e }) { remove(day, e) }
             }
         }
 
@@ -246,11 +255,11 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
 
     if (settings) SettingsSheet(p, store, onProfile) { settings = false }
     if (sheet) DrinkSheet(p.units, drink, amount, at = null, onDismiss = { sheet = false }, onDelete = null) { d, ml, _ -> drink = d; amount = ml; sheet = false; add(d, ml) }
-    editing?.let { old ->
-        DrinkSheet(p.units, old.drink, old.ml, old.at, onDismiss = { editing = null }, onDelete = { editing = null; remove(old) }) { d, ml, at ->
+    editing?.let { (on, old) ->
+        DrinkSheet(p.units, old.drink, old.ml, old.at, onDismiss = { editing = null }, onDelete = { editing = null; remove(on, old) }) { d, ml, at ->
             editing = null
-            // Gone already (midnight rolled over under the sheet): don't copy it into the new day.
-            if (entries.any { it.id == old.id }) commit(replaceEntry(entries, old, Entry(minOf(at ?: old.at, LocalTime.now().withNano(0)), d, ml)))
+            val time = at ?: old.at
+            change(on, old, Entry(if (on == LocalDate.now()) minOf(time, LocalTime.now().withNano(0)) else time, d, ml))
         }
     }
 }
