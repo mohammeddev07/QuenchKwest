@@ -1,5 +1,9 @@
 package hero.water
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -13,10 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,8 +39,11 @@ fun GoalSettings(p: Profile, onProfile: (Profile) -> Unit) {
     OptionCard(false, { editing = true }, Modifier.fillMaxWidth()) {
         Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Daily goal: ${p.units.format(p.goalMl)}", style = MaterialTheme.typography.titleMedium)
-                Text("${p.units.weight(p.weightKg)} · ${p.activity.label.lowercase()} · ${p.climate.label.lowercase()} weather", style = MaterialTheme.typography.bodyMedium)
+                Text("Daily goal", style = MaterialTheme.typography.bodyMedium)
+                Text(p.units.format(p.goalMl), style = MaterialTheme.typography.titleLarge)
+                FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Tag(p.units.weight(p.weightKg)); Tag(p.activity.label); Tag("${p.climate.label} weather")
+                }
             }
             Text("›", style = MaterialTheme.typography.titleLarge.copy(color = Muted))
         }
@@ -46,11 +51,18 @@ fun GoalSettings(p: Profile, onProfile: (Profile) -> Unit) {
     if (editing) GoalSheet(p, onProfile) { editing = false }
 }
 
+@Composable
+private fun Tag(text: String) {
+    Surface(shape = CircleShape, color = Color(0xFFF6EEE2)) {
+        Text(text, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium.copy(color = Ink))
+    }
+}
+
 /** The number itself and what the suggestion is based on. Every tap saves at once. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GoalSheet(p: Profile, onProfile: (Profile) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Cream) {
+    HeroSheet(onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Daily goal", style = MaterialTheme.typography.headlineLarge)
             Amount(p.units.amount(p.goalMl), "${p.units.label} a day", "goal",

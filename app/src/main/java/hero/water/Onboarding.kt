@@ -394,10 +394,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.SchedulePage(p: Profi
 /** Wake-up and bedtime rows with a time-picker dialog; shared by onboarding and Settings. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleEditor(p: Profile, set: (Profile) -> Unit, enterFrom: Int = 0) {
+fun ScheduleEditor(p: Profile, set: (Profile) -> Unit, enterFrom: Int? = null) {
     var editing by remember { mutableStateOf<Boolean?>(null) } // true = wake, false = sleep
     TimeRow("☀️", "Wake up", p.wake, enterFrom) { editing = true }
-    TimeRow("🌙", "Bedtime", p.sleep, enterFrom + 1, bedtimeNote(p)) { editing = false }
+    TimeRow("🌙", "Bedtime", p.sleep, enterFrom?.plus(1), bedtimeNote(p)) { editing = false }
     // Classic slip: "12:00" bedtime picked as noon, which silences every afternoon reminder.
     if (awakeHours(p) < 8) Text("That's only ${awakeHours(p)} h awake, so reminders stop at ${timeLabel(p.sleep, true)}. Check AM/PM.",
         style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B)), modifier = Modifier.padding(horizontal = 4.dp))
@@ -423,8 +423,8 @@ fun TimeDialog(title: String, t: LocalTime, onDismiss: () -> Unit, onSet: (Local
 }
 
 @Composable
-fun TimeRow(icon: String, label: String, t: LocalTime, index: Int, note: String? = null, onClick: () -> Unit) {
-    OptionCard(false, onClick, Modifier.fillMaxWidth().enter(index)) {
+fun TimeRow(icon: String, label: String, t: LocalTime, index: Int? = null, note: String? = null, onClick: () -> Unit) {
+    OptionCard(false, onClick, Modifier.fillMaxWidth().then(if (index != null) Modifier.enter(index) else Modifier)) {
         Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(icon, fontSize = 26.sp)
             Spacer(Modifier.width(14.dp))

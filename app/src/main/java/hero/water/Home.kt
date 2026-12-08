@@ -1,5 +1,7 @@
 package hero.water
 
+import androidx.compose.material3.SheetState
+import androidx.compose.foundation.layout.ColumnScope
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
@@ -380,6 +382,15 @@ private fun Avatar(u: com.google.firebase.auth.FirebaseUser) {
 }
 
 /** Wake-up, bedtime and reminders. Every change saves immediately. */
+/**
+ * Every panel in the app. It stops short of the status bar: run under it, its rounded corners showed grey slivers.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HeroSheet(onDismiss: () -> Unit, state: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(onDismiss, Modifier.statusBarsPadding().padding(top = 8.dp), sheetState = state, containerColor = Cream, content = content)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit, onDismiss: () -> Unit) {
@@ -392,7 +403,7 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
         allowed = ok; denied = !ok
         if (ok) onProfile(p.copy(reminders = true))
     }
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Cream) {
+    HeroSheet(onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Settings", style = MaterialTheme.typography.headlineLarge)
             Text("Profile", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
@@ -526,7 +537,12 @@ fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, onDism
     var ml by remember { mutableIntStateOf(amount) }
     var time by remember { mutableStateOf(at) } // null = "log it now": no time row
     var pickTime by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Cream) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) } // a second tap mid-slide must not log twice
+    // invokeOnCompletion also runs if the slide is cut short, so the tap is never lost.
+    fun close(then: () -> Unit) { if (!closing) { closing = true; scope.launch { sheet.hide() }.invokeOnCompletion { then() } } }
+    HeroSheet(onDismiss, sheet) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).animateContentSize()) {
             val title = when { onDelete != null -> "Edit drink"; at != null -> "Add a drink"; else -> "What are you drinking?" }
             Text(title, style = MaterialTheme.typography.headlineLarge)
@@ -537,7 +553,7 @@ fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, onDism
                     val k = Drink.entries[i]
                     val on = k == d
                     val s by animateFloatAsState(if (on) 1.08f else 1f, spring(.45f, Spring.StiffnessMedium), label = "pick")
-                    Column(Modifier.clip(RoundedCornerShape(18.dp)).clickable { d = k }.padding(vertical = 6.dp).enter(i / 2), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.clip(RoundedCornerShape(18.dp)).clickable { d = k }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(52.dp).scale(s).clip(CircleShape).background(k.color.copy(alpha = if (on) .3f else .12f)), contentAlignment = Alignment.Center) {
                             Droplet(k.color, Modifier.height(26.dp))
                         }
@@ -578,16 +594,16 @@ fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, onDism
             }
             Spacer(Modifier.height(8.dp))
             time?.let { t ->
-                TimeRow("🕒", "Time", t, 0) { pickTime = true }
+                TimeRow("🕒", "Time", t) { pickTime = true }
                 Spacer(Modifier.height(12.dp))
                 if (pickTime) TimeDialog("Time", t, { pickTime = false }) { time = it; pickTime = false }
             }
-            Button({ onSave(d, ml, time) }, Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(30.dp),
+            Button({ close { onSave(d, ml, time) } }, Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(30.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
                 Text(if (onDelete != null) "Save" else "Add ${units.format(ml)} ${d.label.lowercase()}", style = MaterialTheme.typography.labelLarge)
             }
             onDelete?.let { delete ->
-                TextButton(delete, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Delete drink", style = MaterialTheme.typography.labelLarge.copy(color = Color(0xFFD9472B))) }
+                TextButton({ close(delete) }, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Delete drink", style = MaterialTheme.typography.labelLarge.copy(color = Color(0xFFD9472B))) }
             }
         }
     }
