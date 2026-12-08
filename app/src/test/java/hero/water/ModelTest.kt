@@ -120,4 +120,7 @@ class ModelTest {
         val p = Profile(goalMl = 2000, units = Units.FlOz)
         assertTrue("14 fl oz to go" in nudge(p, 1600, 0, LocalTime.NOON).first)
     }
+
+    @Test fun widget() = assertEquals(WidgetState(62, "1,360 of 2,200 ml", "+ 250 ml water"),
+        widgetState(Profile(goalMl = 2200), 1360, Drink.Water, 250))
 }

@@ -152,6 +152,7 @@ fun decode(s: String): List<Entry> = s.split(";").mapNotNull { part ->
 
 /** SharedPreferences: one profile, today's entries (dropped when the date changes). */
 class Store(context: Context) {
+    private val app = context.applicationContext
     private val p = context.getSharedPreferences("hero", Context.MODE_PRIVATE)
 
     val onboarded get() = p.getBoolean("onboarded", false)
@@ -177,19 +178,24 @@ class Store(context: Context) {
         .putInt("wake", pr.wake.toSecondOfDay()).putInt("sleep", pr.sleep.toSecondOfDay())
         .putInt("goal", pr.goalMl).putBoolean("reminders", pr.reminders).putString("units", pr.units.name)
         .apply()
+        Widget.refresh(app)
         if (push) changed?.invoke(null, emptyMap())
     }
 
     /** The drink and amount logged last, so the quick-add button (and the widget) offer it again. */
     var last: Pair<Drink, Int>
         get() = (Drink.entries.firstOrNull { it.name == p.getString("last_drink", null) } ?: Drink.Water) to p.getInt("last_ml", 250)
-        set(v) { p.edit().putString("last_drink", v.first.name).putInt("last_ml", v.second).apply() }
+        set(v) { p.edit().putString("last_drink", v.first.name).putInt("last_ml", v.second).apply(); Widget.refresh(app) }
 
     // Each day's log lives under "log_<date>", with the goal that applied that day under "goal_<date>".
     fun day(d: LocalDate): List<Entry> { migrate(); return decode(p.getString("log_$d", "")!!) }
     fun today() = day(LocalDate.now())
 
     fun saveToday(entries: List<Entry>, goal: Int) = putDay(LocalDate.now(), encode(entries), goal)
+
+    /** Logs a drink from outside the app (notification, widget). */
+    fun addNow(drink: Drink, ml: Int, goal: Int) =
+        replaceEntry(today(), null, Entry(LocalTime.now().withNano(0), drink, ml)).also { saveToday(it, goal) }
 
     /**
      * A change made on this device: writes one day's log and records what was added or removed.
@@ -211,6 +217,7 @@ class Store(context: Context) {
             putString("marks_$d", encodeMarks(marks))
             putLong("at_$d", at)
         }.apply()
+        if (d == LocalDate.now()) Widget.refresh(app)
     }
 
     fun marks(d: LocalDate): Marks = mergeMarks(marksOf(p.getString("log_$d", "")!!), decodeMarks(p.getString("marks_$d", "")!!))

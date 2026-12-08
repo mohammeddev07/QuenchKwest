@@ -28,8 +28,7 @@ class Reminder : BroadcastReceiver() {
     /** The notification's "+ 250 ml" / "+ 8 fl oz" button: log it without opening the app, then say thanks in place of the nudge. */
     private fun logFromNotification(c: Context, store: Store, p: Profile, i: Intent) {
         val ml = i.getIntExtra("ml", 250)
-        val today = store.today() + Entry(LocalTime.now().withNano(0), Drink.Water, ml)
-        store.saveToday(today, p.goalMl)
+        val today = store.addNow(Drink.Water, ml, p.goalMl)
         val total = today.sumOf { it.effectiveMl }
         val (title, text) = if (total >= p.goalMl) "Goal smashed! 🎉" to "${p.buddy.cat} is purring. ${p.units.format(total)} today."
             else "Logged ${p.units.format(ml)} water 💧" to "${p.units.amount(total)} of ${p.units.format(p.goalMl)}. ${p.buddy.cat} approves."
