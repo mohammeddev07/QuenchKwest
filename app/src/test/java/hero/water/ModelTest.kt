@@ -177,5 +177,5 @@ class ModelTest {
         assertEquals(null, note(23))
     }
 
-    @Test fun everyBuddyHasItsOwnCat() = assertEquals(Buddy.entries.size, Buddy.entries.map { coatOf(it) }.toSet().size)
+    @Test fun everyBuddyHasItsOwnVessel() = assertEquals(Buddy.entries.size, Buddy.entries.map { it.vessel }.toSet().size)
 }

@@ -1,8 +1,5 @@
 package hero.water
 
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import android.content.res.Resources
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -31,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -74,24 +72,6 @@ enum class CatAnim(val loop: Boolean, vararg val frames: Pair<Int, Long>) {
         R.drawable.cat_z5 to 160, R.drawable.cat_z6 to 120, R.drawable.cat_z7 to 120, R.drawable.cat_z8 to 160, R.drawable.cat_z9 to 200),
 }
 
-/** Whose cat is on screen; set by [HeroTheme]. */
-val LocalBuddy = staticCompositionLocalOf { Buddy.Water }
-
-/**
- * There is one set of cat frames, so each buddy gets its own coat by recolouring them: how strongly each channel follows
- * the fur's brightness, then a lift. Null leaves the original ginger.
- */
-internal fun coatOf(buddy: Buddy): List<Float>? {
-    fun coat(r: Float, g: Float, b: Float, liftR: Float, liftG: Float, liftB: Float) = listOf(r to liftR, g to liftG, b to liftB)
-        .flatMap { (k, lift) -> listOf(.3f * k, .59f * k, .11f * k, 0f, lift) } + listOf(0f, 0f, 0f, 1f, 0f)
-    return when (buddy) {
-        Buddy.Water -> null
-        Buddy.Milk -> coat(.9f, .9f, .9f, 68f, 62f, 52f) // cream
-        Buddy.Coffee -> coat(.72f, .52f, .4f, 8f, 4f, 2f) // chocolate
-        Buddy.Cola -> coat(.55f, .55f, .6f, 10f, 10f, 14f) // smoke
-    }
-}
-
 private val frameCache = HashMap<Int, ImageBitmap>()
 private fun frame(res: Resources, id: Int) = frameCache.getOrPut(id) { android.graphics.BitmapFactory.decodeResource(res, id).asImageBitmap() }
 
@@ -106,9 +86,7 @@ fun Cat(anim: CatAnim, modifier: Modifier = Modifier, playing: Boolean = true, r
         do { for ((f, ms) in anim.frames) { id = f; delay(ms) } } while (anim.loop)
         done()
     }
-    val buddy = LocalBuddy.current
-    val coat = remember(buddy) { coatOf(buddy)?.let { ColorFilter.colorMatrix(ColorMatrix(it.toFloatArray())) } }
-    Image(frame(res, id), contentDescription = null, modifier = modifier.aspectRatio(89f / 99f), contentScale = ContentScale.Fit, colorFilter = coat)
+    Image(frame(res, id), contentDescription = null, modifier = modifier.aspectRatio(89f / 99f), contentScale = ContentScale.Fit)
 }
 
 /**
@@ -203,6 +181,9 @@ private class Shape(val outline: List<Offset>, val open: Boolean, val liquidTop:
 private val glass = Shape(
     listOf(o(.06f, .03f), o(.06f, .03f), o(.16f, .93f), o(.17f, .985f), o(.83f, .985f), o(.84f, .93f), o(.94f, .03f), o(.94f, .03f)),
     open = true, liquidTop = .1f, liquidBottom = .9f, aspect = .74f)
+private val round = Shape( // short, round-bellied milk glass; straw drawn separately
+    listOf(o(.17f, .17f), o(.17f, .17f), o(.18f, .3f), o(.03f, .56f), o(.04f, .84f), o(.2f, .985f), o(.8f, .985f), o(.96f, .84f), o(.97f, .56f), o(.82f, .3f), o(.83f, .17f), o(.83f, .17f)),
+    open = true, liquidTop = .24f, liquidBottom = .94f, aspect = .8f)
 private val mug = Shape( // glass mug body; handle drawn separately
     listOf(o(.06f, .16f), o(.06f, .16f), o(.08f, .9f), o(.11f, .985f), o(.68f, .985f), o(.71f, .9f), o(.73f, .16f), o(.73f, .16f)),
     open = true, liquidTop = .24f, liquidBottom = .93f, aspect = 1.02f)
@@ -210,7 +191,7 @@ private val bottle = Shape( // generic contour bottle, no label
     mirror(listOf(o(.62f, .08f), o(.62f, .08f), o(.63f, .2f), o(.9f, .44f), o(.8f, .6f), o(.92f, .8f), o(.88f, .985f), o(.84f, .985f))),
     open = false, liquidTop = .17f, liquidBottom = .965f, aspect = .42f)
 
-private fun shapeOf(v: Vessel) = when (v) { Vessel.Glass -> glass; Vessel.Mug -> mug; Vessel.Bottle -> bottle }
+private fun shapeOf(v: Vessel) = when (v) { Vessel.Glass -> glass; Vessel.Round -> round; Vessel.Mug -> mug; Vessel.Bottle -> bottle }
 fun aspectOf(v: Vessel) = shapeOf(v).aspect
 
 /**
@@ -245,6 +226,12 @@ fun VesselArt(
         drawOval(Color.Black.copy(alpha = .07f), Offset(s.width * .08f, s.height * .955f), Size(s.width * .84f, s.height * .07f))
         // glass body
         drawPath(body, if (buddy.vessel == Vessel.Bottle) Color(0x33A8E0C0) else Color(0x40DCEBFA))
+        // striped straw, drawn before the liquid so the drink covers its lower end
+        if (buddy.vessel == Vessel.Round) {
+            val from = Offset(s.width * .4f, s.height * .88f); val to = Offset(s.width * .74f, s.height * .02f)
+            drawLine(Color.White, from, to, stroke * 2.6f, StrokeCap.Round)
+            drawLine(Color(0xFFE86A6A), from, to, stroke * 2.6f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(stroke * 2f, stroke * 2f)))
+        }
 
         // liquid
         val top = shape.liquidTop * s.height
@@ -295,7 +282,7 @@ fun VesselArt(
         // outline
         drawPath(smooth(shape.outline, s, closed = !shape.open), rim, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
         when (buddy.vessel) {
-            Vessel.Glass, Vessel.Mug -> {
+            Vessel.Glass, Vessel.Round, Vessel.Mug -> {
                 val l = shape.outline.first().x * s.width; val r = shape.outline.last().x * s.width
                 val y = shape.outline.first().y * s.height
                 drawOval(rim, Offset(l, y - s.height * .02f), Size(r - l, s.height * .04f), style = Stroke(stroke))

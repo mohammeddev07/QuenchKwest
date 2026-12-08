@@ -86,7 +86,7 @@ fun nudgeAmount(p: Profile, today: List<Entry>) = today.lastOrNull { it.drink ==
  */
 fun nudge(p: Profile, drank: Int, streak: Int, now: LocalTime = LocalTime.now(), rnd: Random = Random.Default): Pair<String, String> {
     val cat = p.buddy.cat
-    val cup = p.buddy.vessel.name.lowercase()
+    val cup = if (p.buddy.vessel == Vessel.Round) "glass" else p.buddy.vessel.name.lowercase()
     fun ml(n: Int) = p.units.format(n)
     val left = (p.goalMl - drank).coerceAtLeast(0)
     val window = Math.floorMod(p.sleep.toSecondOfDay() - p.wake.toSecondOfDay(), 86400).takeIf { it > 0 } ?: 86400

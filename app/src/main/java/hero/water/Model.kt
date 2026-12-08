@@ -9,12 +9,12 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-enum class Vessel { Glass, Mug, Bottle }
+enum class Vessel { Glass, Round, Mug, Bottle }
 
 /** A buddy is a vessel, the liquid it shows the day's progress in, and its cat. */
 enum class Buddy(val title: String, val cat: String, val vessel: Vessel, val liquid: Color, val accent: Color, val tagline: String) {
     Water("Glass of Water", "Splash", Vessel.Glass, Color(0xFF5DB4FF), Color(0xFF2F8CF0), "Clear-headed and always chill"),
-    Milk("Glass of Milk", "Mochi", Vessel.Glass, Color(0xFFFFFDF6), Color(0xFF5F7FB0), "Soft, sweet, a little sleepy"),
+    Milk("Glass of Milk", "Mochi", Vessel.Round, Color(0xFFFFFDF6), Color(0xFF5F7FB0), "Soft, sweet, a little sleepy"),
     Coffee("Cup of Coffee", "Bean", Vessel.Mug, Color(0xFF8A5530), Color(0xFFA0612F), "Up early, never misses a sip"),
     Cola("Bottle of Cola", "Fizz", Vessel.Bottle, Color(0xFF4A2016), Color(0xFFD9472B), "Bubbly, loud, full of zoom"),
 }
