@@ -21,25 +21,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /** Settings' goal section: the number itself, what the suggestion is based on, and the buddy. Every change saves at once. */
 @Composable
 fun GoalSettings(p: Profile, onProfile: (Profile) -> Unit) {
+    Segmented(Units.entries.map { it.label }, p.units.ordinal) { onProfile(p.copy(units = Units.entries[it])) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        Stepper("−", "Decrease goal") { onProfile(p.copy(goalMl = (p.goalMl - 50).coerceAtLeast(1000))) }
+        Stepper("−", "Decrease goal") { onProfile(p.copy(goalMl = p.units.stepGoal(p.goalMl, -1))) }
         Column(Modifier.width(200.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("%,d".format(p.goalMl), style = MaterialTheme.typography.headlineLarge)
-            Text("ml a day", style = MaterialTheme.typography.bodyMedium)
+            Text(p.units.amount(p.goalMl), style = MaterialTheme.typography.headlineLarge)
+            Text("${p.units.label} a day", style = MaterialTheme.typography.bodyMedium)
         }
-        Stepper("+", "Increase goal") { onProfile(p.copy(goalMl = (p.goalMl + 50).coerceAtMost(6000))) }
+        Stepper("+", "Increase goal") { onProfile(p.copy(goalMl = p.units.stepGoal(p.goalMl, 1))) }
     }
     // Only a suggestion: the goal never moves unless it's tapped.
     val suggested = suggestedGoal(p.gender, p.weightKg, p.activity, p.climate)
     if (suggested != p.goalMl) TextButton({ onProfile(p.copy(goalMl = suggested)) }, Modifier.fillMaxWidth()) {
-        Text("Use suggested %,d ml".format(suggested), style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+        Text("Use suggested ${p.units.format(suggested)}", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
     }
     var kg by remember(p.weightKg) { mutableIntStateOf(p.weightKg) }
-    Text("Weight: $kg kg", style = MaterialTheme.typography.bodyMedium)
+    Text(if (p.units == Units.FlOz) "Weight: ${(kg * 2.20462).roundToInt()} lb" else "Weight: $kg kg", style = MaterialTheme.typography.bodyMedium)
     Ruler(p.weightKg, 30..200, { kg = it }, onSettle = { onProfile(p.copy(weightKg = it)) }) // saved on release, not per tick
     Picks(Activity.entries, p.activity, { it.label }) { onProfile(p.copy(activity = it)) }
     Picks(Climate.entries, p.climate, { it.label }) { onProfile(p.copy(climate = it)) }

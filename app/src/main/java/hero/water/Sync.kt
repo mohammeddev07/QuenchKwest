@@ -77,7 +77,7 @@ object Sync {
             userDoc.set(mapOf(
                 "buddy" to p.buddy.name, "gender" to p.gender.name, "weight" to p.weightKg, "activity" to p.activity.name,
                 "climate" to p.climate.name, "wake" to p.wake.toSecondOfDay(), "sleep" to p.sleep.toSecondOfDay(),
-                "goal" to p.goalMl, "reminders" to p.reminders, "at" to maxOf(store.profileStamp(), 1L),
+                "goal" to p.goalMl, "reminders" to p.reminders, "units" to p.units.name, "at" to maxOf(store.profileStamp(), 1L),
             ))
         }
         Store.changed = { d, marks -> if (d == null) pushProfile() else pushDay(d, marks) }
@@ -155,6 +155,7 @@ object Sync {
             climate = Climate.valueOf(s.getString("climate")!!),
             wake = LocalTime.ofSecondOfDay(s.getLong("wake")!!), sleep = LocalTime.ofSecondOfDay(s.getLong("sleep")!!),
             goalMl = s.getLong("goal")!!.toInt(), reminders = s.getBoolean("reminders") ?: false,
+            units = Units.entries.firstOrNull { it.name == s.getString("units") } ?: Units.Ml,
         )
     }.getOrNull() // a malformed cloud profile is ignored rather than crashing the app
 

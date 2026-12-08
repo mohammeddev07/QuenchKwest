@@ -39,6 +39,25 @@ enum class Activity(val label: String, val note: String, val extraMl: Int) {
 }
 enum class Climate(val label: String, val extraMl: Int) { Cold("Cold", 0), Mild("Mild", 150), Hot("Hot", 500) }
 
+private const val ML_PER_FLOZ = 29.5735 // US fluid ounce
+
+/** How volumes are shown and picked. Everything is stored in whole ml whichever is chosen. */
+enum class Units(val label: String) {
+    Ml("ml"), FlOz("fl oz");
+
+    fun amount(ml: Int) = "%,d".format(if (this == Ml) ml else (ml / ML_PER_FLOZ).roundToInt())
+    fun format(ml: Int) = "${amount(ml)} $label"
+    fun toMl(floz: Int) = (floz * ML_PER_FLOZ).roundToInt()
+    /** Quick-add sizes, in ml. */
+    val presets get() = if (this == Ml) listOf(150, 250, 330, 500) else listOf(5, 8, 12, 16).map(::toMl)
+    /** The pour gesture's stops: 25 ml or 1 fl oz. */
+    fun snap(ml: Float) = if (this == Ml) ((ml / 25).roundToInt() * 25).coerceIn(50, 1000)
+        else toMl((ml / ML_PER_FLOZ).roundToInt().coerceIn(2, 34))
+    /** One tap of the goal's − or +: 50 ml or 2 fl oz. */
+    fun stepGoal(goalMl: Int, dir: Int) =
+        (if (this == Ml) goalMl + 50 * dir else toMl((goalMl / ML_PER_FLOZ).roundToInt() + 2 * dir)).coerceIn(1000, 6000)
+}
+
 data class Profile(
     val buddy: Buddy = Buddy.Water,
     val gender: Gender = Gender.Female,
@@ -49,6 +68,7 @@ data class Profile(
     val sleep: LocalTime = LocalTime.of(23, 0),
     val goalMl: Int = suggestedGoal(Gender.Female, 65, Activity.Active, Climate.Mild),
     val reminders: Boolean = false,
+    val units: Units = Units.Ml,
 )
 
 /** ~33 ml per kg, nudged for sex, activity and heat; rounded to 50 ml, clamped to a sane range. */
@@ -146,6 +166,7 @@ class Store(context: Context) {
         sleep = LocalTime.ofSecondOfDay(p.getInt("sleep", 23 * 3600).toLong()),
         goalMl = p.getInt("goal", 2200),
         reminders = p.getBoolean("reminders", false),
+        units = Units.entries.firstOrNull { it.name == p.getString("units", null) } ?: Units.Ml,
     )
 
     /** [push] false when the change came from the cloud, so it isn't echoed back. */
@@ -154,7 +175,7 @@ class Store(context: Context) {
         .putString("buddy", pr.buddy.name).putString("gender", pr.gender.name).putInt("weight", pr.weightKg)
         .putString("activity", pr.activity.name).putString("climate", pr.climate.name)
         .putInt("wake", pr.wake.toSecondOfDay()).putInt("sleep", pr.sleep.toSecondOfDay())
-        .putInt("goal", pr.goalMl).putBoolean("reminders", pr.reminders)
+        .putInt("goal", pr.goalMl).putBoolean("reminders", pr.reminders).putString("units", pr.units.name)
         .apply()
         if (push) changed?.invoke(null, emptyMap())
     }

@@ -110,4 +110,14 @@ class ModelTest {
         val late = Entry(LocalTime.of(23, 59, 59), Drink.Water, 250)       // no wrapping round to 00:00
         assertEquals(listOf(LocalTime.of(23, 59, 58), LocalTime.of(23, 59, 59)), replaceEntry(listOf(late), null, late.copy(id = 1)).map { it.at })
     }
+
+    @Test fun units() {
+        assertEquals("1,500 ml", Units.Ml.format(1500))
+        assertEquals("8 fl oz", Units.FlOz.format(237))
+        for (n in 1..200) assertEquals("$n", Units.FlOz.amount(Units.FlOz.toMl(n)))
+        assertEquals(275, Units.Ml.snap(263f)); assertEquals(237, Units.FlOz.snap(250f))
+        assertEquals(2250, Units.Ml.stepGoal(2200, 1)); assertEquals(2425, Units.FlOz.stepGoal(2366, 1))
+        val p = Profile(goalMl = 2000, units = Units.FlOz)
+        assertTrue("14 fl oz to go" in nudge(p, 1600, 0, LocalTime.NOON).first)
+    }
 }

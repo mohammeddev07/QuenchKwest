@@ -25,14 +25,14 @@ class Reminder : BroadcastReceiver() {
         }
     }
 
-    /** The notification's "+ 250 ml" button: log it without opening the app, then say thanks in place of the nudge. */
+    /** The notification's "+ 250 ml" / "+ 8 fl oz" button: log it without opening the app, then say thanks in place of the nudge. */
     private fun logFromNotification(c: Context, store: Store, p: Profile, i: Intent) {
         val ml = i.getIntExtra("ml", 250)
         val today = store.today() + Entry(LocalTime.now().withNano(0), Drink.Water, ml)
         store.saveToday(today, p.goalMl)
         val total = today.sumOf { it.effectiveMl }
-        val (title, text) = if (total >= p.goalMl) "Goal smashed! 🎉" to "${p.buddy.cat} is purring. %,d ml today.".format(total)
-            else "Logged $ml ml water 💧" to "%,d of %,d ml. ${p.buddy.cat} approves.".format(total, p.goalMl)
+        val (title, text) = if (total >= p.goalMl) "Goal smashed! 🎉" to "${p.buddy.cat} is purring. ${p.units.format(total)} today."
+            else "Logged ${p.units.format(ml)} water 💧" to "${p.units.amount(total)} of ${p.units.format(p.goalMl)}. ${p.buddy.cat} approves."
         notify(c, base(c, p).setContentTitle(title).setContentText(text).setTimeoutAfter(6_000))
     }
 
@@ -50,7 +50,7 @@ class Reminder : BroadcastReceiver() {
             val log = PendingIntent.getBroadcast(c, 1, Intent(c, Reminder::class.java).setAction(DRINK).putExtra("ml", ml),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             notify(c, base(c, p).setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
-                .addAction(Notification.Action.Builder(null, "+ %,d ml water".format(ml), log).build()))
+                .addAction(Notification.Action.Builder(null, "+ ${p.units.format(ml)} water", log).build()))
         }
 
         private fun base(c: Context, p: Profile): Notification.Builder = Notification.Builder(c, "nudge")
@@ -81,7 +81,7 @@ class Reminder : BroadcastReceiver() {
 fun nudge(p: Profile, drank: Int, streak: Int, now: LocalTime = LocalTime.now(), rnd: Random = Random.Default): Pair<String, String> {
     val cat = p.buddy.cat
     val cup = p.buddy.vessel.name.lowercase()
-    fun ml(n: Int) = "%,d ml".format(n)
+    fun ml(n: Int) = p.units.format(n)
     val left = (p.goalMl - drank).coerceAtLeast(0)
     val window = Math.floorMod(p.sleep.toSecondOfDay() - p.wake.toSecondOfDay(), 86400).takeIf { it > 0 } ?: 86400
     val elapsed = Math.floorMod(now.toSecondOfDay() - p.wake.toSecondOfDay(), 86400).coerceAtMost(window)

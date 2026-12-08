@@ -137,7 +137,7 @@ fun Onboarding(onDone: (Profile) -> Unit) {
                             Choice(g.label, null, s in answered && p.gender == g, i) { p = p.copy(gender = g); next() }
                         }
                     }
-                    Step.Weight -> WeightPage(p.weightKg, next) { p = p.copy(weightKg = it) }
+                    Step.Weight -> WeightPage(p.weightKg, p.units == Units.FlOz, { p = p.copy(units = if (it) Units.FlOz else Units.Ml) }, next) { p = p.copy(weightKg = it) }
                     Step.Activity -> Question("How active is a usual day?", "Sweat counts. More movement, more sips.", mascot = false) {
                         Activity.entries.forEachIndexed { i, a ->
                             Choice(a.label, a.note, s in answered && p.activity == a, i, cat = listOf(CatAnim.Sleep, CatAnim.Idle, CatAnim.Run)[i]) {
@@ -302,8 +302,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.BuddyPage(buddy: Budd
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.WeightPage(kg: Int, next: () -> Unit, set: (Int) -> Unit) {
-    var lb by rememberSaveable { mutableStateOf(false) }
+private fun androidx.compose.foundation.layout.ColumnScope.WeightPage(kg: Int, lb: Boolean, setLb: (Boolean) -> Unit, next: () -> Unit, set: (Int) -> Unit) { // lb also picks fl oz
     Title("What do you weigh?", "Drag the ruler. It's the biggest factor in your goal.")
     Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val shown = if (lb) (kg * 2.20462).roundToInt() else kg
@@ -316,7 +315,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.WeightPage(kg: Int, n
             Text(if (lb) " lb" else " kg", style = MaterialTheme.typography.titleLarge.copy(color = Muted), modifier = Modifier.padding(bottom = 16.dp))
         }
         Spacer(Modifier.height(20.dp))
-        Segmented(listOf("kg", "lb"), if (lb) 1 else 0, Modifier.enter(3)) { lb = it == 1 }
+        Segmented(listOf("kg", "lb"), if (lb) 1 else 0, Modifier.enter(3)) { setLb(it == 1) }
         Spacer(Modifier.height(36.dp))
         Ruler(kg, 30..200, set, Modifier.enter(4))
     }
@@ -463,12 +462,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.GoalPage(p: Profile, 
         Burst(burst, listOf(p.buddy.accent, p.buddy.liquid, Color(0xFFFFC44D), Color(0xFF7FD3F7)), Modifier.fillMaxSize())
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        Stepper("−", "Decrease goal") { set((p.goalMl - 50).coerceAtLeast(1000)) }
+        Stepper("−", "Decrease goal") { set(p.units.stepGoal(p.goalMl, -1)) }
         Column(Modifier.width(200.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("%,d".format(shown.value.roundToInt()), style = MaterialTheme.typography.displayLarge)
-            Text("ml a day", style = MaterialTheme.typography.bodyLarge)
+            Text(p.units.amount(shown.value.roundToInt()), style = MaterialTheme.typography.displayLarge)
+            Text("${p.units.label} a day", style = MaterialTheme.typography.bodyLarge)
         }
-        Stepper("+", "Increase goal") { set((p.goalMl + 50).coerceAtMost(6000)) }
+        Stepper("+", "Increase goal") { set(p.units.stepGoal(p.goalMl, 1)) }
     }
     Text("You can change this any time.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     Bottom("Sounds good", onClick = next)
@@ -511,7 +510,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ReadyPage(p: Profile,
             Spacer(Modifier.height(24.dp))
             Text("You're all set!", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.enter(1))
             Spacer(Modifier.height(8.dp))
-            Text("${p.buddy.cat} is waiting with an empty ${p.buddy.title.substringBefore(" of").lowercase()}.\nLet's fill it to %,d ml today.".format(p.goalMl),
+            Text("${p.buddy.cat} is waiting with an empty ${p.buddy.title.substringBefore(" of").lowercase()}.\nLet's fill it to ${p.units.format(p.goalMl)} today.",
                 style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.enter(2))
         }
         Burst(burst, listOf(p.buddy.accent, Color(0xFFFFC44D), Color(0xFF7FD3F7), Color(0xFFE35D8F)), Modifier.fillMaxSize())

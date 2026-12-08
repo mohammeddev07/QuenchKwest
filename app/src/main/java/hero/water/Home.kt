@@ -111,8 +111,6 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private val presets = listOf(150, 250, 330, 500)
-
 /** Today's drinks as stacked layers in log order; back-to-back drinks of one kind merge into one layer. */
 fun layersOf(entries: List<Entry>, goal: Int): List<Pair<Drink, Float>> {
     val out = mutableListOf<Pair<Drink, Float>>()
@@ -167,7 +165,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
         if (!wasDone && total + e.effectiveMl >= p.goalMl) burst++
         scope.launch {
             snack.currentSnackbarData?.dismiss()
-            val msg = if (firstToday) "🔥 ${currentStreak(history.keys + LocalDate.now())}-day streak! Added $ml ml" else "Added $ml ml ${d.label.lowercase()}"
+            val msg = if (firstToday) "🔥 ${currentStreak(history.keys + LocalDate.now())}-day streak! Added ${p.units.format(ml)}" else "Added ${p.units.format(ml)} ${d.label.lowercase()}"
             if (snack.showSnackbar(msg, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
                 commit(replaceEntry(entries, added, null))
         }
@@ -177,7 +175,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
         commit(replaceEntry(entries, e, null))
         scope.launch {
             snack.currentSnackbarData?.dismiss()
-            if (snack.showSnackbar("Removed ${e.ml} ml ${e.drink.label.lowercase()}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
+            if (snack.showSnackbar("Removed ${p.units.format(e.ml)} ${e.drink.label.lowercase()}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
                 commit(before)
         }
     }
@@ -204,7 +202,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
             }
             items(entries.reversed(), key = { it.id }) { e ->
-                LogRow(e, Modifier.animateItem(), onEdit = { editing = e }) { remove(e) }
+                LogRow(e, p.units, Modifier.animateItem(), onEdit = { editing = e }) { remove(e) }
             }
         }
 
@@ -212,13 +210,13 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
         Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), color = Color.White, shape = RoundedCornerShape(32.dp, 32.dp, 0.dp, 0.dp), shadowElevation = 12.dp) {
             Column(Modifier.navigationBarsPadding().padding(20.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    presets.forEach { ml ->
+                    p.units.presets.forEach { ml ->
                         val on = ml == amount
                         Surface({ amount = ml; haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }, Modifier.weight(1f).height(40.dp),
                             shape = CircleShape, color = if (on) p.buddy.accent.copy(alpha = .1f) else Color.Transparent,
                             border = BorderStroke(if (on) 2.dp else 1.dp, if (on) p.buddy.accent else Line)) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text("$ml", style = MaterialTheme.typography.labelMedium.copy(color = if (on) p.buddy.accent else Muted, fontSize = 15.sp))
+                                Text(p.units.amount(ml), style = MaterialTheme.typography.labelMedium.copy(color = if (on) p.buddy.accent else Muted, fontSize = 15.sp))
                             }
                         }
                     }
@@ -235,7 +233,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
                         }
                     }
                     Spacer(Modifier.width(12.dp))
-                    BigButton("+ %,d ml".format(amount), Modifier.weight(1f)) { add(drink, amount) }
+                    BigButton("+ ${p.units.format(amount)}", Modifier.weight(1f)) { add(drink, amount) }
                 }
             }
         }
@@ -247,9 +245,9 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     }
 
     if (settings) SettingsSheet(p, store, onProfile) { settings = false }
-    if (sheet) DrinkSheet(drink, amount, at = null, onDismiss = { sheet = false }, onDelete = null) { d, ml, _ -> drink = d; amount = ml; sheet = false; add(d, ml) }
+    if (sheet) DrinkSheet(p.units, drink, amount, at = null, onDismiss = { sheet = false }, onDelete = null) { d, ml, _ -> drink = d; amount = ml; sheet = false; add(d, ml) }
     editing?.let { old ->
-        DrinkSheet(old.drink, old.ml, old.at, onDismiss = { editing = null }, onDelete = { editing = null; remove(old) }) { d, ml, at ->
+        DrinkSheet(p.units, old.drink, old.ml, old.at, onDismiss = { editing = null }, onDelete = { editing = null; remove(old) }) { d, ml, at ->
             editing = null
             // Gone already (midnight rolled over under the sheet): don't copy it into the new day.
             if (entries.any { it.id == old.id }) commit(replaceEntry(entries, old, Entry(minOf(at ?: old.at, LocalTime.now().withNano(0)), d, ml)))
@@ -453,7 +451,7 @@ private fun Stats(p: Profile, total: Int, progress: Float) {
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("${pct.roundToInt()}%", style = MaterialTheme.typography.displayLarge.copy(color = p.buddy.accent))
-        Text("%,d of %,d ml".format(ml.roundToInt(), p.goalMl), style = MaterialTheme.typography.titleMedium)
+        Text("${p.units.amount(ml.roundToInt())} of ${p.units.format(p.goalMl)}", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
         AnimatedContent(mood, transitionSpec = { (fadeIn() + slideInVertically { it }) togetherWith (fadeOut() + slideOutVertically { -it }) }, label = "mood") {
             Text(it, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
@@ -464,7 +462,7 @@ private fun Stats(p: Profile, total: Int, progress: Float) {
 private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
 @Composable
-private fun LogRow(e: Entry, modifier: Modifier, onEdit: () -> Unit, onRemove: () -> Unit) {
+private fun LogRow(e: Entry, units: Units, modifier: Modifier, onEdit: () -> Unit, onRemove: () -> Unit) {
     Row(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp)).background(Color.White)
         .clickable(onClickLabel = "Edit", onClick = onEdit).padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -473,10 +471,10 @@ private fun LogRow(e: Entry, modifier: Modifier, onEdit: () -> Unit, onRemove: (
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-            Text("${e.drink.label} · ${e.ml} ml", style = MaterialTheme.typography.titleMedium)
-            Text(e.at.format(clock) + if (e.drink.hydration < 1f) " · counts ${e.effectiveMl} ml" else "", style = MaterialTheme.typography.bodyMedium)
+            Text("${e.drink.label} · ${units.format(e.ml)}", style = MaterialTheme.typography.titleMedium)
+            Text(e.at.format(clock) + if (e.drink.hydration < 1f) " · counts ${units.format(e.effectiveMl)}" else "", style = MaterialTheme.typography.bodyMedium)
         }
-        Surface(onRemove, Modifier.size(56.dp).semantics { contentDescription = "Remove ${e.ml} ml ${e.drink.label}" }, color = Color.Transparent, shape = CircleShape) {
+        Surface(onRemove, Modifier.size(56.dp).semantics { contentDescription = "Remove ${units.format(e.ml)} ${e.drink.label}" }, color = Color.Transparent, shape = CircleShape) {
             Box(contentAlignment = Alignment.Center) { Text("×", style = MaterialTheme.typography.titleLarge.copy(color = Muted)) }
         }
     }
@@ -484,7 +482,7 @@ private fun LogRow(e: Entry, modifier: Modifier, onEdit: () -> Unit, onRemove: (
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DrinkSheet(current: Drink, amount: Int, at: LocalTime?, onDismiss: () -> Unit, onDelete: (() -> Unit)?, onSave: (Drink, Int, LocalTime?) -> Unit) {
+fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, onDismiss: () -> Unit, onDelete: (() -> Unit)?, onSave: (Drink, Int, LocalTime?) -> Unit) {
     var d by remember { mutableStateOf(current) }
     var ml by remember { mutableIntStateOf(amount) }
     var time by remember { mutableStateOf(at) } // null = "log it now": no time row
@@ -509,14 +507,14 @@ fun DrinkSheet(current: Drink, amount: Int, at: LocalTime?, onDismiss: () -> Uni
                     }
                 }
             }
-            // Pour: drag the glass up or down and the liquid follows your finger, snapping to 25 ml.
+            // Pour: drag the glass up or down and the liquid follows your finger, snapping to the unit's stops.
             var raw by remember { mutableFloatStateOf(ml.toFloat()) }
             var slosh by remember { mutableIntStateOf(0) }
             var glassH by remember { mutableIntStateOf(1) }
             val haptic = LocalHapticFeedback.current
             fun pour(v: Float) {
                 raw = v.coerceIn(50f, 1000f)
-                val snapped = (raw / 25).roundToInt() * 25
+                val snapped = units.snap(raw)
                 if (snapped != ml) { ml = snapped; haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
             }
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -531,10 +529,10 @@ fun DrinkSheet(current: Drink, amount: Int, at: LocalTime?, onDismiss: () -> Uni
                 Spacer(Modifier.width(20.dp))
                 Column {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text("$ml", style = MaterialTheme.typography.displayLarge)
-                        Text(" ml", style = MaterialTheme.typography.titleLarge.copy(color = Muted), modifier = Modifier.padding(bottom = 10.dp))
+                        Text(units.amount(ml), style = MaterialTheme.typography.displayLarge)
+                        Text(" ${units.label}", style = MaterialTheme.typography.titleLarge.copy(color = Muted), modifier = Modifier.padding(bottom = 10.dp))
                     }
-                    Text("counts ${(ml * d.hydration).roundToInt()} ml", style = MaterialTheme.typography.bodyMedium)
+                    Text("counts ${units.format((ml * d.hydration).roundToInt())}", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(12.dp))
                     Text("↕ Drag the glass to pour", style = MaterialTheme.typography.labelMedium.copy(color = Muted))
                 }
@@ -547,7 +545,7 @@ fun DrinkSheet(current: Drink, amount: Int, at: LocalTime?, onDismiss: () -> Uni
             }
             Button({ onSave(d, ml, time) }, Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(30.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
-                Text(if (onDelete != null) "Save" else "Add $ml ml ${d.label.lowercase()}", style = MaterialTheme.typography.labelLarge)
+                Text(if (onDelete != null) "Save" else "Add ${units.format(ml)} ${d.label.lowercase()}", style = MaterialTheme.typography.labelLarge)
             }
             onDelete?.let { delete ->
                 TextButton(delete, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Delete drink", style = MaterialTheme.typography.labelLarge.copy(color = Color(0xFFD9472B))) }

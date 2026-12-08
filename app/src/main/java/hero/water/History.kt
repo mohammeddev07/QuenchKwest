@@ -105,7 +105,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
         change(d, e, null)
         scope.launch {
             snack.currentSnackbarData?.dismiss()
-            if (snack.showSnackbar("Removed ${e.ml} ml ${e.drink.label.lowercase()}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
+            if (snack.showSnackbar("Removed ${p.units.format(e.ml)} ${e.drink.label.lowercase()}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
                 change(d, null, e, goal)
         }
     }
@@ -136,7 +136,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
                     (slideInHorizontally(tween(320)) { dir * it / 2 } + fadeIn(tween(240))) togetherWith (slideOutHorizontally(tween(320)) { -dir * it / 2 } + fadeOut(tween(160)))
                 }, label = "month") { m -> MonthGrid(p, m, history, today, selected) { selected = it } }
                 Spacer(Modifier.height(12.dp))
-                MonthStats(month, history)
+                MonthStats(month, history, p.units)
             }
             Spacer(Modifier.height(16.dp))
             AnimatedContent(selected, transitionSpec = { (fadeIn(tween(220)) + slideInVertically { it / 6 }) togetherWith fadeOut(tween(120)) }, label = "day") { d ->
@@ -150,12 +150,12 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
     adding?.let { d ->
         val (drink, ml) = store.last
         val now = if (d == today) LocalTime.now().withNano(0) else LocalTime.NOON
-        DrinkSheet(drink, ml, now, onDismiss = { adding = null }, onDelete = null) { k, amount, at ->
+        DrinkSheet(p.units, drink, ml, now, onDismiss = { adding = null }, onDelete = null) { k, amount, at ->
             adding = null; change(d, null, Entry(at ?: now, k, amount))
         }
     }
     editing?.let { (d, old) ->
-        DrinkSheet(old.drink, old.ml, old.at, onDismiss = { editing = null }, onDelete = { editing = null; delete(d, old) }) { k, amount, at ->
+        DrinkSheet(p.units, old.drink, old.ml, old.at, onDismiss = { editing = null }, onDelete = { editing = null; delete(d, old) }) { k, amount, at ->
             editing = null; change(d, old, Entry(at ?: old.at, k, amount))
         }
     }
@@ -303,7 +303,7 @@ private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>
                     Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                         if (dayNum in 1..m.lengthOfMonth()) {
                             val d = m.atDay(dayNum)
-                            DayCell(d, history[d], fillColor(p.buddy), p.buddy.accent, d == today, d == selected, d > today) { pick(d) }
+                            DayCell(d, history[d], p.units, fillColor(p.buddy), p.buddy.accent, d == today, d == selected, d > today) { pick(d) }
                         }
                     }
                 }
@@ -314,12 +314,12 @@ private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>
 
 /** A day is a little round glass: it fills to that day's percentage; a full one gets a gold rim. */
 @Composable
-private fun DayCell(d: LocalDate, stat: DayStat?, liquid: Color, accent: Color, isToday: Boolean, isSelected: Boolean, future: Boolean, onClick: () -> Unit) {
+private fun DayCell(d: LocalDate, stat: DayStat?, units: Units, liquid: Color, accent: Color, isToday: Boolean, isSelected: Boolean, future: Boolean, onClick: () -> Unit) {
     val fill by animateFloatAsState((stat?.fraction ?: 0f).coerceIn(0f, 1f), spring(.7f, Spring.StiffnessVeryLow), label = "dayfill")
     val ring by animateDpAsState(if (isSelected) 2.5.dp else 0.dp, spring(.5f), label = "ring")
     Box(Modifier.fillMaxSize().padding(3.dp).clip(CircleShape)
         .clickable(enabled = !future, onClick = onClick)
-        .semantics { contentDescription = "${d.format(DateTimeFormatter.ofPattern("MMMM d"))}: ${stat?.ml ?: 0} ml" },
+        .semantics { contentDescription = "${d.format(DateTimeFormatter.ofPattern("MMMM d"))}: ${units.format(stat?.ml ?: 0)}" },
         contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2
@@ -337,14 +337,14 @@ private fun DayCell(d: LocalDate, stat: DayStat?, liquid: Color, accent: Color, 
 }
 
 @Composable
-private fun MonthStats(m: YearMonth, history: Map<LocalDate, DayStat>) {
+private fun MonthStats(m: YearMonth, history: Map<LocalDate, DayStat>, units: Units) {
     val days = history.filterKeys { YearMonth.from(it) == m }.values
     val hit = days.count { it.hit }
     val avg = if (days.isEmpty()) 0 else days.sumOf { it.ml } / days.size
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Stat("$hit", "goals hit", Modifier.weight(1f))
         Stat("${days.size}", "days logged", Modifier.weight(1f))
-        Stat("%,d".format(avg), "avg ml / day", Modifier.weight(1f))
+        Stat(units.amount(avg), "avg ${units.label} / day", Modifier.weight(1f))
     }
 }
 
@@ -361,7 +361,7 @@ private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<En
         Text(d.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")), style = MaterialTheme.typography.titleLarge)
         val goal = stat?.goal ?: p.goalMl
         val ml = stat?.ml ?: 0
-        Text("%,d of %,d ml · %d%%".format(ml, goal, (ml * 100f / goal).roundToInt()) + if (stat?.hit == true) " · goal hit" else "",
+        Text("${p.units.amount(ml)} of ${p.units.format(goal)} · ${(ml * 100f / goal).roundToInt()}%" + if (stat?.hit == true) " · goal hit" else "",
             style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(10.dp))
         // progress bar in the buddy's drink colour
@@ -378,7 +378,7 @@ private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<En
                     Droplet(e.drink.color, Modifier.height(16.dp))
                 }
                 Spacer(Modifier.width(12.dp))
-                Text("${e.drink.label} · ${e.ml} ml", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text("${e.drink.label} · ${p.units.format(e.ml)}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Text(e.at.format(timeFmt), style = MaterialTheme.typography.bodyMedium)
             }
         }
