@@ -129,4 +129,11 @@ class ModelTest {
         assertEquals(414, Units.FlOz.adopt(400)); assertEquals(250, Units.Ml.adopt(250))
         assertEquals("143 lb", Units.FlOz.weight(65)); assertEquals("65 kg", Units.Ml.weight(65))
     }
+
+    @Test fun healthDeleteAnswersWithNull() {
+        // Health Connect reports a successful delete as onResult(null); that has to count as an answer.
+        Health.await<Void> { run, done ->
+            run.execute { @Suppress("UNCHECKED_CAST") (done as android.os.OutcomeReceiver<Any?, android.health.connect.HealthConnectException>).onResult(null) }
+        }
+    }
 }

@@ -69,8 +69,9 @@ object Health {
         records.chunked(500).forEach { chunk -> await { run, done -> hc.insertRecords(chunk, run, done) } }
     }
 
+    // T is left nullable on purpose: a successful delete answers onResult(null).
     @RequiresApi(34)
-    private fun <T : Any> await(call: (Executor, OutcomeReceiver<T, HealthConnectException>) -> Unit) {
+    internal fun <T> await(call: (Executor, OutcomeReceiver<T, HealthConnectException>) -> Unit) {
         val latch = CountDownLatch(1)
         var error: Exception? = null
         call(Executor { it.run() }, object : OutcomeReceiver<T, HealthConnectException> {
