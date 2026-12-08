@@ -187,6 +187,11 @@ class Store(context: Context) {
         get() = (Drink.entries.firstOrNull { it.name == p.getString("last_drink", null) } ?: Drink.Water) to p.getInt("last_ml", 250)
         set(v) { p.edit().putString("last_drink", v.first.name).putInt("last_ml", v.second).apply(); Widget.refresh(app) }
 
+    /** Share drinks with Health Connect. Per device (the permission is), so not part of the synced profile. */
+    var health: Boolean
+        get() = p.getBoolean("health", false)
+        set(v) { p.edit().putBoolean("health", v).apply() }
+
     // Each day's log lives under "log_<date>", with the goal that applied that day under "goal_<date>".
     fun day(d: LocalDate): List<Entry> { migrate(); return decode(p.getString("log_$d", "")!!) }
     fun today() = day(LocalDate.now())
@@ -218,6 +223,7 @@ class Store(context: Context) {
             putLong("at_$d", at)
         }.apply()
         if (d == LocalDate.now()) Widget.refresh(app)
+        if (health && Health.granted(app)) Health.mirror(app, d)
     }
 
     fun marks(d: LocalDate): Marks = mergeMarks(marksOf(p.getString("log_$d", "")!!), decodeMarks(p.getString("marks_$d", "")!!))

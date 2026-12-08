@@ -20,7 +20,11 @@ class Reminder : BroadcastReceiver() {
         when (i.action) {
             // Alarms are wiped on reboot; put ours back.
             Intent.ACTION_BOOT_COMPLETED -> if (store.onboarded) schedule(c, p.reminders)
-            DRINK -> logFromNotification(c, store, p, i)
+            DRINK -> {
+                logFromNotification(c, store, p, i)
+                val pending = goAsync() // keeps the process alive until Health Connect has the drink
+                Health.after { pending.finish() }
+            }
             else -> if (p.reminders && awake(p) && store.today().sumOf { it.effectiveMl } < p.goalMl) post(c)
         }
     }

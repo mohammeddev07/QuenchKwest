@@ -410,6 +410,7 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
             }) { Text("Notifications are off for Water Hero. Turn them on in system settings ›", style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B))) }
             Text("Backup & sync", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             SyncCard()
+            if (Health.supported) HealthCard(store)
             Text("Your data", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             OptionCard(false, { shareExport(ctx, store) }, Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -426,6 +427,31 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
             }
         }
     }
+}
+
+/** The Health Connect switch: off until asked for, and shown off if the permission was taken away. */
+@Composable
+private fun HealthCard(store: Store) {
+    val ctx = LocalContext.current
+    var on by remember { mutableStateOf(store.health && Health.granted(ctx)) }
+    var denied by remember { mutableStateOf(false) }
+    fun share() { store.health = true; on = true; denied = false; Health.mirrorAll(ctx) }
+    LifecycleResumeEffect(Unit) { on = store.health && Health.granted(ctx); onPauseOrDispose {} } // back from system settings
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) share() else denied = true }
+    Text("Health Connect", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+    OptionCard(false, { if (on) { store.health = false; on = false } else ask.launch(Health.PERMISSION) }, Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Share my drinks", style = MaterialTheme.typography.titleMedium)
+                Text("Send them to Health Connect for other health apps. Nothing is read.", style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(on, null, colors = SwitchDefaults.colors(uncheckedThumbColor = Muted, uncheckedBorderColor = Muted, uncheckedTrackColor = Color.White))
+        }
+    }
+    if (denied) TextButton({
+        ctx.startActivity(Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS").putExtra(Intent.EXTRA_PACKAGE_NAME, ctx.packageName))
+    }) { Text("Permission needed. Allow it in Health Connect ›", style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B))) }
 }
 
 @Composable

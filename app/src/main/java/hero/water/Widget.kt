@@ -28,6 +28,8 @@ class Widget : AppWidgetProvider() {
         if (!store.onboarded) return
         val (drink, ml) = store.last
         store.addNow(drink, ml, store.profile().goalMl) // saving redraws the widget
+        val pending = goAsync() // keeps the process alive until Health Connect has the drink
+        Health.after { pending.finish() }
     }
 
     override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) = refresh(c)
