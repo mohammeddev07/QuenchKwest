@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -66,6 +67,9 @@ class MainActivity : ComponentActivity() {
             // Wake/bedtime changes need no reschedule: the receiver reads the profile each time it fires.
             fun update(p: Profile) {
                 store.save(p)
+                // Today follows a new goal straight away; earlier days keep the goal they had.
+                val today = LocalDate.now()
+                if (p.goalMl != profile?.goalMl && store.today().isNotEmpty()) store.putDay(today, store.rawDay(today).first, p.goalMl)
                 if (p.reminders != profile?.reminders) Reminder.schedule(this@MainActivity, p.reminders)
                 profile = p
             }

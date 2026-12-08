@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -341,7 +342,10 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
 
 /** Direct-manipulation ruler: drag to move, release snaps to the nearest whole unit with a spring. */
 @Composable
-private fun Ruler(value: Int, range: IntRange, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun Ruler(value: Int, range: IntRange, onChange: (Int) -> Unit, modifier: Modifier = Modifier, onSettle: (Int) -> Unit = {}) {
+    // The gesture block below lives as long as the ruler, so it must read the callbacks of the latest composition.
+    val change by rememberUpdatedState(onChange)
+    val settle by rememberUpdatedState(onSettle)
     val haptic = LocalHapticFeedback.current
     val accent = MaterialTheme.colorScheme.primary
     val measurer = rememberTextMeasurer()
@@ -352,14 +356,15 @@ private fun Ruler(value: Int, range: IntRange, onChange: (Int) -> Unit, modifier
     Canvas(modifier.fillMaxWidth().height(90.dp)
         .semantics { contentDescription = "Weight ruler, $value" }
         .pointerInput(Unit) {
-            detectHorizontalDragGestures(onDragEnd = {
+            detectHorizontalDragGestures(onDragCancel = { settle(last) }, onDragEnd = {
+                settle(last)
                 scope.launch { pos.animateTo(pos.value.roundToInt().toFloat(), spring(.7f, Spring.StiffnessMediumLow)) }
             }) { change, dx ->
                 change.consume()
                 val v = (pos.value - dx / spacing.toPx()).coerceIn(range.first.toFloat(), range.last.toFloat())
                 scope.launch { pos.snapTo(v) }
                 val r = v.roundToInt()
-                if (r != last) { last = r; onChange(r); haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
+                if (r != last) { last = r; change(r); haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
             }
         }) {
         val sp = spacing.toPx(); val cx = size.width / 2

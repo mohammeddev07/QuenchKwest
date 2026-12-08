@@ -136,7 +136,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     LaunchedEffect(synced) { if (synced > 0) entries = store.today() } // drinks logged on another device
     LaunchedEffect(Unit) { while (true) { delay(30_000); if (LocalDate.now() != day) { day = LocalDate.now(); entries = store.today() } } }
     var rev by remember { mutableIntStateOf(0) } // bumped when History changes a day
-    val history = remember(entries, rev) { store.history() }
+    val history = remember(entries, rev, p.goalMl) { store.history() }
     val streak = currentStreak(history.keys)
     var drink by remember { mutableStateOf(store.last.first) }
     var amount by remember { mutableIntStateOf(store.last.second) }
@@ -388,6 +388,8 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Cream) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Settings", style = MaterialTheme.typography.headlineLarge)
+            Text("Your goal", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            GoalSettings(p, onProfile)
             Text("Your day", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             ScheduleEditor(p, onProfile)
             Text("Reminders", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
