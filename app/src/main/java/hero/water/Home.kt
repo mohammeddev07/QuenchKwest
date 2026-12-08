@@ -192,7 +192,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 220.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 168.dp)) {
             item { Header(streak, entries.isNotEmpty(), { settings = true }) { showHistory = true } }
             item {
                 // Hero: the vessel is the progress meter; the cat roams around it and reacts to every log.
@@ -217,22 +217,9 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
             }
         }
 
-        // Floating quick-add dock: one tap logs the current drink and amount.
+        // Floating quick-add dock: one tap logs the current drink and amount; the drink button opens the sheet to change either.
         Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), color = Color.White, shape = RoundedCornerShape(32.dp, 32.dp, 0.dp, 0.dp), shadowElevation = 12.dp) {
             Column(Modifier.navigationBarsPadding().padding(20.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    p.units.presets.forEach { ml ->
-                        val on = ml == amount
-                        Surface({ amount = ml; haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }, Modifier.weight(1f).height(40.dp),
-                            shape = CircleShape, color = if (on) p.buddy.accent.copy(alpha = .1f) else Color.Transparent,
-                            border = BorderStroke(if (on) 2.dp else 1.dp, if (on) p.buddy.accent else Line)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(p.units.amount(ml), style = MaterialTheme.typography.labelMedium.copy(color = if (on) p.buddy.accent else Muted, fontSize = 15.sp))
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val (src, s) = rememberSquish()
                     Surface({ sheet = true }, Modifier.height(60.dp).scale(s), shape = RoundedCornerShape(30.dp), color = Color(0xFFF6EEE2), interactionSource = src) {
@@ -248,7 +235,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
                 }
             }
         }
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = 170.dp).navigationBarsPadding())
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = 118.dp).navigationBarsPadding())
         androidx.compose.animation.AnimatedVisibility(showHistory,
             enter = slideInHorizontally(tween(380)) { it }, exit = slideOutHorizontally(tween(320)) { it }) {
             History(p, store, history, onChanged = { rev++; entries = store.today() }) { showHistory = false }

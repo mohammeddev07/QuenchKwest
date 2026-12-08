@@ -55,7 +55,7 @@ enum class Units(val label: String) {
     fun format(ml: Int) = "${amount(ml)} $label"
     fun toMl(floz: Int) = (floz * ML_PER_FLOZ).roundToInt()
     /** Quick-add sizes, in ml. */
-    /** Quick-add buttons, the smallest being one mouthful. */
+    /** Round amounts, so a remembered one stays round when the unit changes. */
     val presets get() = if (this == Ml) listOf(25, 150, 250, 330, 500) else listOf(1, 5, 8, 12, 16).map(::toMl)
     /** The amount offered before anything has been logged: a glass. */
     val usual get() = presets[2]
