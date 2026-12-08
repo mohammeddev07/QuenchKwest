@@ -137,8 +137,8 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     LaunchedEffect(Unit) { while (true) { delay(30_000); if (LocalDate.now() != day) { day = LocalDate.now(); entries = store.today() } } }
     val history = remember(entries) { store.history() }
     val streak = currentStreak(history.keys)
-    var drink by remember { mutableStateOf(Drink.Water) }
-    var amount by remember { mutableIntStateOf(250) }
+    var drink by remember { mutableStateOf(store.last.first) }
+    var amount by remember { mutableIntStateOf(store.last.second) }
     var sheet by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var slosh by remember { mutableIntStateOf(0) }
@@ -157,6 +157,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
         val wasDone = total >= p.goalMl
         val firstToday = entries.isEmpty()
         commit(entries + e)
+        store.last = d to ml
         slosh++; catAnim = CatAnim.Jump
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
         if (!wasDone && total + e.effectiveMl >= p.goalMl) burst++

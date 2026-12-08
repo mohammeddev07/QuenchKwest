@@ -108,6 +108,11 @@ class Store(context: Context) {
         if (push) changed?.invoke(null)
     }
 
+    /** The drink and amount logged last, so the quick-add button (and the widget) offer it again. */
+    var last: Pair<Drink, Int>
+        get() = (Drink.entries.firstOrNull { it.name == p.getString("last_drink", null) } ?: Drink.Water) to p.getInt("last_ml", 250)
+        set(v) { p.edit().putString("last_drink", v.first.name).putInt("last_ml", v.second).apply() }
+
     // Each day's log lives under "log_<date>", with the goal that applied that day under "goal_<date>".
     fun day(d: LocalDate): List<Entry> { migrate(); return decode(p.getString("log_$d", "")!!) }
     fun today() = day(LocalDate.now())
