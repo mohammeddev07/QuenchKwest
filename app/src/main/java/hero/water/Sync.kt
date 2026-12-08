@@ -17,6 +17,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
 import java.time.LocalDate
 import java.time.LocalTime
@@ -26,8 +27,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * Optional Google sign-in that keeps the profile and every day's log in Firestore under users/{uid}.
- * Local SharedPreferences stay the source of truth for the UI; each record carries an "at" stamp and the newer side wins.
- * The first sync of an account on a device merges instead (union of drinks, the account's profile), so nothing is lost.
+ * Local SharedPreferences stay the source of truth for the UI. Days merge drink by drink (see [Marks]); the profile and a
+ * day's goal carry an "at" stamp and the newer side wins, except that the account's profile wins a device's first sync.
  * Firestore queues writes while offline and sends them when the connection is back.
  */
 object Sync {
@@ -63,10 +64,13 @@ object Sync {
         val days = userDoc.collection("days")
         val merging = store.syncedUid != uid
 
-        fun pushDay(d: LocalDate) {
+        // Merge writes: only the marks sent here change in the cloud, so an offline device can't wipe drinks it never saw.
+        fun pushDay(d: LocalDate, marks: Marks) {
             if (store.dayStamp(d) == 0L) store.putDay(d, store.rawDay(d).first, store.rawDay(d).second, push = false) // stamp legacy days
             val (log, goal) = store.rawDay(d)
-            days.document(d.toString()).set(mapOf("log" to log, "goal" to goal, "at" to store.dayStamp(d)))
+            val data = mutableMapOf<String, Any>("log" to log, "goal" to goal, "at" to store.dayStamp(d)) // "log" is for older app versions
+            if (marks.isNotEmpty()) data["marks"] = marks // merging an empty map would replace the whole field
+            days.document(d.toString()).set(data, SetOptions.merge())
         }
         fun pushProfile() {
             val p = store.profile()
@@ -76,7 +80,7 @@ object Sync {
                 "goal" to p.goalMl, "reminders" to p.reminders, "at" to maxOf(store.profileStamp(), 1L),
             ))
         }
-        Store.changed = { d -> if (d == null) pushProfile() else pushDay(d) }
+        Store.changed = { d, marks -> if (d == null) pushProfile() else pushDay(d, marks) }
 
         // Both listeners include metadata changes and ignore cache-only snapshots until the server has answered once:
         // a fresh device's empty cache must never be mistaken for "the cloud has nothing".
@@ -105,25 +109,29 @@ object Sync {
             var changed = false
             // First server answer: every day. After that only what changed.
             // ponytail: the first pass walks all days; fine for years of history, page it if it ever gets huge
-            val docs = if (first) snap.documents else snap.documentChanges.map { it.document }
+            val docs = if (first) snap.documents else snap.getDocumentChanges(MetadataChanges.INCLUDE).map { it.document }
             for (doc in docs) {
                 if (doc.metadata.hasPendingWrites()) continue // our own write echoing back; other docs in this batch still count
                 val d = runCatching { LocalDate.parse(doc.id) }.getOrNull() ?: continue
-                val log = doc.getString("log") ?: ""
-                val goal = doc.getLong("goal")?.toInt() ?: store.goalOn(d)
+                val remote = mergeMarks(marksOf(doc.getString("log") ?: ""), marksIn(doc))
+                val local = store.marks(d)
+                val merged = mergeMarks(local, remote)
                 val at = doc.getLong("at") ?: 0
-                val (localLog, _) = store.rawDay(d)
-                when {
-                    first && merging && localLog.isNotEmpty() && localLog != log -> {         // both devices logged this day
-                        store.putDay(d, unionLogs(localLog, log), goal); changed = true    // putDay pushes the union back
-                    }
-                    at > store.dayStamp(d) -> { store.putDay(d, log, goal, at, push = false); changed = true }
-                    at < store.dayStamp(d) -> pushDay(d)
+                val before = store.rawDay(d)
+                val cloudGoal = doc.getLong("goal")?.toInt()
+                val goal = if (at > store.dayStamp(d)) cloudGoal ?: before.second else before.second // newer side's goal
+                if (merged != local || goal != before.second) {
+                    store.applyDay(d, merged, goal, maxOf(at, store.dayStamp(d)))
+                    if (store.rawDay(d) != before) changed = true
                 }
+                val missing = newer(merged, remote)
+                // Strictly newer only: equal stamps with different goals must not ping-pong.
+                val goalStale = store.dayStamp(d) > at && store.rawDay(d).first.isNotEmpty() && goal != cloudGoal
+                if (missing.isNotEmpty() || goalStale) pushDay(d, missing)
             }
             if (first) { // days this device has that the cloud doesn't yet (logged while signed out, or never synced)
                 val remote = snap.documents.map { it.id }.toSet()
-                store.knownDays().filter { it.toString() !in remote }.forEach(::pushDay)
+                store.knownDays().filter { it.toString() !in remote }.forEach { pushDay(it, store.marks(it)) }
                 store.syncedUid = uid
                 first = false
             }
@@ -136,6 +144,9 @@ object Sync {
         listeners.clear()
         Store.changed = null
     }
+
+    private fun marksIn(doc: DocumentSnapshot): Marks = (doc.get("marks") as? Map<*, *>).orEmpty().entries
+        .mapNotNull { (k, v) -> if (k is String && v is Long) k to v else null }.toMap()
 
     private fun profileOf(s: DocumentSnapshot) = runCatching {
         Profile(

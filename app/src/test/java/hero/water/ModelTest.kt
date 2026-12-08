@@ -83,9 +83,17 @@ class ModelTest {
     }
 
     @Test fun syncMerge() {
-        // Phone logged 8:00 water + 9:00 tea, tablet logged 8:00 water + 12:00 coffee: union keeps one 8:00 water, in time order.
-        assertEquals("28800,Water,250;32400,Tea,200;43200,Coffee,150",
-            unionLogs("28800,Water,250;32400,Tea,200", "43200,Coffee,150;28800,Water,250"))
-        assertEquals("28800,Water,250", unionLogs("", "28800,Water,250"))
+        val a = "28800,Water,250"; val b = "32400,Tea,200"
+        val phone = diffMarks("", a, 100); val tablet = diffMarks("", b, 200)
+        assertEquals("$a;$b", logOf(mergeMarks(tablet, phone)))           // neither side's drink is lost
+        val deleted = mergeMarks(phone, diffMarks(a, "", 300))
+        assertEquals("", logOf(mergeMarks(deleted, phone)))               // newer delete beats older add
+        assertEquals("", logOf(mergeMarks(deleted, marksOf(a))))          // old-format copy cannot resurrect
+        assertEquals(a, logOf(mergeMarks(deleted, diffMarks("", a, 400)))) // undo / re-add wins
+        assertEquals(phone, newer(phone, tablet))
+        assertEquals(emptyMap<String, Long>(), newer(phone, deleted))
+        assertEquals(deleted, decodeMarks(encodeMarks(deleted)))
+        assertEquals(mapOf(a to -101L), diffMarks(a, "", 50, phone))      // a slow clock can still delete what it sees
+        assertEquals(a, logOf(decodeMarks("junk|1,Nope,1=5|$a=5|x=y")))
     }
 }

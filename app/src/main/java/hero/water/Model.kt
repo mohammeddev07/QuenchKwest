@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.graphics.Color
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class Vessel { Glass, Mug, Bottle }
@@ -68,8 +69,42 @@ data class Entry(val at: LocalTime, val drink: Drink, val ml: Int, val id: Long 
     val effectiveMl get() = (ml * drink.hydration).roundToInt()
 }
 
-/** Both devices' drinks for one day, duplicates (same time, drink, amount) once, in time order. */
-fun unionLogs(a: String, b: String) = encode((decode(a) + decode(b)).distinctBy { Triple(it.at, it.drink, it.ml) }.sortedBy { it.at })
+/**
+ * Sync state of one day: per drink ("seconds,Drink,ml") the time it was added (+) or removed (-).
+ * The newer mark wins, so two devices merge without either overwriting drinks it never saw.
+ */
+typealias Marks = Map<String, Long>
+
+/** A plain log (old format) as marks that anything newer beats. */
+fun marksOf(log: String): Marks = log.split(";").filter { it.isNotEmpty() }.associateWith { 1L }
+
+/** What changed from [before] to [after], stamped [at], or just past the mark in [old] if that device's clock ran ahead. */
+fun diffMarks(before: String, after: String, at: Long, old: Marks = emptyMap()): Marks {
+    val a = marksOf(before).keys
+    val b = marksOf(after).keys
+    fun stamp(k: String) = maxOf(at, abs(old[k] ?: 0) + 1)
+    return (b - a).associateWith { stamp(it) } + (a - b).associateWith { -stamp(it) }
+}
+
+fun mergeMarks(a: Marks, b: Marks): Marks = a.toMutableMap().apply {
+    for ((k, v) in b) {
+        val have = get(k)
+        if (have == null || abs(v) > abs(have) || (abs(v) == abs(have) && v < have)) put(k, v)
+    }
+}
+
+/** The marks in [a] that [b] lacks or has an older version of. */
+fun newer(a: Marks, b: Marks): Marks = a.filter { (k, v) -> abs(v) > abs(b[k] ?: 0) }
+
+/** The day's log: every drink whose newest mark is an add, in time order. Unreadable keys are skipped. */
+fun logOf(m: Marks) = encode(decode(m.filterValues { it > 0 }.keys.sorted().joinToString(";")).sortedBy { it.at })
+
+fun encodeMarks(m: Marks) = m.entries.joinToString("|") { "${it.key}=${it.value}" }
+fun decodeMarks(s: String): Marks = s.split("|").mapNotNull { part ->
+    val key = part.substringBeforeLast('=', "")
+    val at = part.substringAfterLast('=').toLongOrNull()
+    if (key.isEmpty() || at == null) null else key to at
+}.toMap()
 
 fun encode(entries: List<Entry>) = entries.joinToString(";") { "${it.at.toSecondOfDay()},${it.drink.name},${it.ml}" }
 fun decode(s: String): List<Entry> = s.split(";").mapNotNull { part ->
@@ -105,7 +140,7 @@ class Store(context: Context) {
         .putInt("wake", pr.wake.toSecondOfDay()).putInt("sleep", pr.sleep.toSecondOfDay())
         .putInt("goal", pr.goalMl).putBoolean("reminders", pr.reminders)
         .apply()
-        if (push) changed?.invoke(null)
+        if (push) changed?.invoke(null, emptyMap())
     }
 
     /** The drink and amount logged last, so the quick-add button (and the widget) offer it again. */
@@ -120,16 +155,28 @@ class Store(context: Context) {
     fun saveToday(entries: List<Entry>, goal: Int) = putDay(LocalDate.now(), encode(entries), goal)
 
     /**
-     * Writes one day's raw log. "at_<date>" stamps every change (and survives an emptied day, so deleting
-     * the last drink syncs too). [push] false when the change came from the cloud.
+     * A change made on this device: writes one day's log and records what was added or removed.
+     * "at_<date>" stamps every change; [push] false keeps it off the cloud for now.
      */
     fun putDay(d: LocalDate, log: String, goal: Int, at: Long = System.currentTimeMillis(), push: Boolean = true) {
+        val old = marks(d)
+        val delta = diffMarks(p.getString("log_$d", "")!!, log, at, old)
+        write(d, log, goal, mergeMarks(old, delta), at)
+        if (push) changed?.invoke(d, delta)
+    }
+
+    /** A day merged with the cloud: the marks decide what the log holds, and nothing is echoed back. */
+    fun applyDay(d: LocalDate, marks: Marks, goal: Int, at: Long) = write(d, logOf(marks), goal, marks, at)
+
+    private fun write(d: LocalDate, log: String, goal: Int, marks: Marks, at: Long) {
         p.edit().apply {
             if (log.isEmpty()) remove("log_$d").remove("goal_$d") else putString("log_$d", log).putInt("goal_$d", goal)
+            putString("marks_$d", encodeMarks(marks))
             putLong("at_$d", at)
         }.apply()
-        if (push) changed?.invoke(d)
     }
+
+    fun marks(d: LocalDate): Marks = mergeMarks(marksOf(p.getString("log_$d", "")!!), decodeMarks(p.getString("marks_$d", "")!!))
 
     // ---- sync bookkeeping ----
     fun rawDay(d: LocalDate) = p.getString("log_$d", "")!! to goalOn(d)
@@ -144,8 +191,8 @@ class Store(context: Context) {
         set(v) { p.edit().putString("synced_uid", v).apply() }
 
     companion object {
-        /** Set by [Sync] while signed in: called after every local change (null = the profile). */
-        var changed: ((LocalDate?) -> Unit)? = null
+        /** Set by [Sync] while signed in: called after every local change (null date = the profile). */
+        var changed: ((LocalDate?, Marks) -> Unit)? = null
     }
 
     /** Every day with at least one drink, with its entries. */
