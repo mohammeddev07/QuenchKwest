@@ -395,8 +395,14 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Cream) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Settings", style = MaterialTheme.typography.headlineLarge)
+            Text("Profile", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            SyncCard()
             Text("Your goal", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             GoalSettings(p, onProfile)
+            Text("Your buddy", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            Picks(Buddy.entries, p.buddy, { it.cat }) { onProfile(p.copy(buddy = it)) }
+            Text("Units", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            Segmented(Units.entries.map { it.label }, p.units.ordinal) { onProfile(p.copy(units = Units.entries[it])) }
             Text("Your day", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             ScheduleEditor(p, onProfile)
             Text("Reminders", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
@@ -417,8 +423,6 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
             if (!allowed && (p.reminders || denied)) TextButton({
                 ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
             }) { Text("Notifications are off for Water Hero. Turn them on in system settings ›", style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B))) }
-            Text("Backup & sync", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            SyncCard()
             if (Health.supported) HealthCard(store)
             Text("Your data", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             OptionCard(false, { shareExport(ctx, store) }, Modifier.fillMaxWidth()) {
