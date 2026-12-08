@@ -50,6 +50,12 @@ enum class Units(val label: String) {
     fun toMl(floz: Int) = (floz * ML_PER_FLOZ).roundToInt()
     /** Quick-add sizes, in ml. */
     val presets get() = if (this == Ml) listOf(150, 250, 330, 500) else listOf(5, 8, 12, 16).map(::toMl)
+    /** An amount picked in the other unit: the same quick-add slot if it was one, else the nearest stop. */
+    fun adopt(ml: Int): Int {
+        val slot = entries.first { it != this }.presets.indexOf(ml)
+        return if (slot >= 0) presets[slot] else if (ml in presets) ml else snap(ml.toFloat())
+    }
+    fun weight(kg: Int) = if (this == Ml) "$kg kg" else "${(kg * 2.20462).roundToInt()} lb"
     /** The pour gesture's stops: 25 ml or 1 fl oz. */
     fun snap(ml: Float) = if (this == Ml) ((ml / 25).roundToInt() * 25).coerceIn(50, 1000)
         else toMl((ml / ML_PER_FLOZ).roundToInt().coerceIn(2, 34))
@@ -171,7 +177,9 @@ class Store(context: Context) {
     )
 
     /** [push] false when the change came from the cloud, so it isn't echoed back. */
-    fun save(pr: Profile, at: Long = System.currentTimeMillis(), push: Boolean = true) { p.edit()
+    fun save(pr: Profile, at: Long = System.currentTimeMillis(), push: Boolean = true) {
+        if (pr.units != profile().units && p.contains("last_ml")) p.edit().putInt("last_ml", pr.units.adopt(p.getInt("last_ml", 250))).apply()
+        p.edit()
         .putBoolean("onboarded", true).putLong("profile_at", at)
         .putString("buddy", pr.buddy.name).putString("gender", pr.gender.name).putInt("weight", pr.weightKg)
         .putString("activity", pr.activity.name).putString("climate", pr.climate.name)
@@ -184,7 +192,7 @@ class Store(context: Context) {
 
     /** The drink and amount logged last, so the quick-add button (and the widget) offer it again. */
     var last: Pair<Drink, Int>
-        get() = (Drink.entries.firstOrNull { it.name == p.getString("last_drink", null) } ?: Drink.Water) to p.getInt("last_ml", 250)
+        get() = (Drink.entries.firstOrNull { it.name == p.getString("last_drink", null) } ?: Drink.Water) to p.getInt("last_ml", profile().units.presets[1])
         set(v) { p.edit().putString("last_drink", v.first.name).putInt("last_ml", v.second).apply(); Widget.refresh(app) }
 
     /** Share drinks with Health Connect. Per device (the permission is), so not part of the synced profile. */

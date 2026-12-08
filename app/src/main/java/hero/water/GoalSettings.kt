@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 
 /** Settings' goal section: the number itself, what the suggestion is based on, and the buddy. Every change saves at once. */
 @Composable
@@ -41,7 +40,7 @@ fun GoalSettings(p: Profile, onProfile: (Profile) -> Unit) {
         Text("Use suggested ${p.units.format(suggested)}", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
     }
     var kg by remember(p.weightKg) { mutableIntStateOf(p.weightKg) }
-    Text(if (p.units == Units.FlOz) "Weight: ${(kg * 2.20462).roundToInt()} lb" else "Weight: $kg kg", style = MaterialTheme.typography.bodyMedium)
+    Text("Weight: ${p.units.weight(kg)}", style = MaterialTheme.typography.bodyMedium)
     Ruler(p.weightKg, 30..200, { kg = it }, onSettle = { onProfile(p.copy(weightKg = it)) }) // saved on release, not per tick
     Picks(Activity.entries, p.activity, { it.label }) { onProfile(p.copy(activity = it)) }
     Picks(Climate.entries, p.climate, { it.label }) { onProfile(p.copy(climate = it)) }

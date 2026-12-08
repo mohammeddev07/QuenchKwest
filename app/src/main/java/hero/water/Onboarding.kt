@@ -453,7 +453,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.GoalPage(p: Profile, 
         burst++; jumping = true
     }
     LaunchedEffect(p.goalMl) { if (burst > 0) shown.animateTo(p.goalMl.toFloat(), spring(.8f, Spring.StiffnessMedium)) }
-    Title("Your daily goal", "Based on ${p.weightKg} kg · ${p.activity.label.lowercase()} · ${p.climate.label.lowercase()} weather")
+    Title("Your daily goal", "Based on ${p.units.weight(p.weightKg)} · ${p.activity.label.lowercase()} · ${p.climate.label.lowercase()} weather")
     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(verticalAlignment = Alignment.Bottom) {
             VesselArt(p.buddy, if (burst > 0) 1f else shown.value / p.goalMl, Modifier.sizeIn(maxWidth = 180.dp, maxHeight = 220.dp), slosh = burst)

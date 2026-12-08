@@ -137,7 +137,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     val history = remember(entries, rev, p.goalMl) { store.history() }
     val streak = currentStreak(history.keys)
     var drink by remember { mutableStateOf(store.last.first) }
-    var amount by remember { mutableIntStateOf(store.last.second) }
+    var amount by remember(p.units) { mutableIntStateOf(store.last.second) }
     var sheet by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var slosh by remember { mutableIntStateOf(0) }

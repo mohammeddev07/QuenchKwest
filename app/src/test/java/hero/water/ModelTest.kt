@@ -123,4 +123,10 @@ class ModelTest {
 
     @Test fun widget() = assertEquals(WidgetState(62, "1,360 of 2,200 ml", "+ 250 ml water"),
         widgetState(Profile(goalMl = 2200), 1360, Drink.Water, 250))
+
+    @Test fun switchingUnits() {
+        assertEquals(237, Units.FlOz.adopt(250)); assertEquals(250, Units.Ml.adopt(237)) // same quick-add slot
+        assertEquals(414, Units.FlOz.adopt(400)); assertEquals(250, Units.Ml.adopt(250))
+        assertEquals("143 lb", Units.FlOz.weight(65)); assertEquals("65 kg", Units.Ml.weight(65))
+    }
 }
