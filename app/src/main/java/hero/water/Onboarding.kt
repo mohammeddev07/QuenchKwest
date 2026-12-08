@@ -1,5 +1,6 @@
 package hero.water
 
+import androidx.compose.foundation.BorderStroke
 import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -82,7 +83,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Step { Welcome, Buddy, Gender, Weight, Activity, Climate, Schedule, Goal, Reminders, Ready }
+private enum class Step { Welcome, Buddy, Gender, Weight, Mouthful, Activity, Climate, Schedule, Goal, Reminders, Ready }
 
 val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
@@ -137,6 +138,7 @@ fun Onboarding(onDone: (Profile) -> Unit) {
                         }
                     }
                     Step.Weight -> WeightPage(p.weightKg, p.units == Units.FlOz, { p = p.copy(units = if (it) Units.FlOz else Units.Ml) }, next) { p = p.copy(weightKg = it) }
+                    Step.Mouthful -> MouthfulPage(p.units, next)
                     Step.Activity -> Question("How active is a usual day?", "Sweat counts. More movement, more sips.", mascot = false) {
                         Activity.entries.forEachIndexed { i, a ->
                             Choice(a.label, a.note, s in answered && p.activity == a, i, cat = listOf(CatAnim.Sleep, CatAnim.Idle, CatAnim.Run)[i]) {
@@ -378,6 +380,30 @@ private fun Ruler(value: Int, range: IntRange, units: Units, onChange: (Int) -> 
 }
 
 private val MaterialTheme_label = androidx.compose.ui.text.TextStyle(fontFamily = Outfit, fontSize = 14.sp)
+
+/** Shown once, during setup: what a mouthful comes to, so amounts can be logged by feel. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.MouthfulPage(units: Units, next: () -> Unit) {
+    Title("How big is a mouthful?", "So you can log without a measuring cup.")
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val (lead, size) = units.mouthful
+        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp).enter(2), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(lead, style = MaterialTheme.typography.titleLarge.copy(color = Muted))
+            Text(size, style = MaterialTheme.typography.displayLarge.copy(color = MaterialTheme.colorScheme.primary))
+        }
+        units.guide.forEachIndexed { i, ml ->
+            Surface(Modifier.fillMaxWidth().enter(3 + i), shape = RoundedCornerShape(24.dp), color = Color.White, border = BorderStroke(1.dp, Line)) {
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text(units.format(ml), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text("≈ ${mouthfuls(ml)} mouthfuls", style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+        Text("A rough guide. Big gulps are more.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().enter(6))
+    }
+    Bottom("Got it", onClick = next)
+}
 
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.SchedulePage(p: Profile, next: () -> Unit, set: (Profile) -> Unit) {

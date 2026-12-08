@@ -78,7 +78,7 @@ class Reminder : BroadcastReceiver() {
 }
 
 /** The reminder's one-tap size: today's last glass of water, else the unit's everyday size. */
-fun nudgeAmount(p: Profile, today: List<Entry>) = today.lastOrNull { it.drink == Drink.Water }?.ml ?: p.units.presets[1]
+fun nudgeAmount(p: Profile, today: List<Entry>) = today.lastOrNull { it.drink == Drink.Water }?.ml ?: p.units.usual
 
 /**
  * What the nudge says, picked from where the day stands (streak at risk, nothing yet, nearly done, behind, bedtime),

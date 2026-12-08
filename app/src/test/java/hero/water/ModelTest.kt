@@ -178,4 +178,21 @@ class ModelTest {
     }
 
     @Test fun everyBuddyHasItsOwnVessel() = assertEquals(Buddy.entries.size, Buddy.entries.map { it.vessel }.toSet().size)
+
+    @Test fun oneMouthfulCanBeLogged() {
+        assertEquals(25, Units.Ml.snap(0f)); assertEquals(25, Units.Ml.presets.first())
+        assertEquals(30, Units.FlOz.snap(0f)); assertEquals("1", Units.FlOz.amount(Units.FlOz.presets.first()))
+        assertEquals(30, Units.FlOz.adopt(25)); assertEquals(25, Units.Ml.adopt(30))
+    }
+
+    @Test fun addingTheSmallButtonKeepsTheUsualAmount() {
+        assertEquals(250, Units.Ml.usual); assertEquals("8", Units.FlOz.amount(Units.FlOz.usual))
+    }
+
+    @Test fun mouthfulGuideFollowsTheUnit() {
+        fun guide(u: Units) = u.guide.map { "${u.format(it)} = ${mouthfuls(it)}" }
+        assertEquals(listOf("150 ml = 6", "250 ml = 10", "500 ml = 20"), guide(Units.Ml))
+        assertEquals(listOf("5 fl oz = 6", "8 fl oz = 9", "16 fl oz = 19"), guide(Units.FlOz))
+        assertEquals("About" to "25 ml", Units.Ml.mouthful); assertEquals("Just under" to "1 fl oz", Units.FlOz.mouthful)
+    }
 }

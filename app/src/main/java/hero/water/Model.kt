@@ -9,6 +9,10 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
+/** One ordinary mouthful, taken as the same for everyone: rough on purpose, nobody carries a measuring cup. */
+const val MOUTHFUL_ML = 25
+fun mouthfuls(ml: Int) = (ml / MOUTHFUL_ML.toFloat()).roundToInt()
+
 enum class Vessel { Glass, Round, Mug, Bottle }
 
 /** A buddy is a vessel, the liquid it shows the day's progress in, and its cat. */
@@ -51,7 +55,13 @@ enum class Units(val label: String) {
     fun format(ml: Int) = "${amount(ml)} $label"
     fun toMl(floz: Int) = (floz * ML_PER_FLOZ).roundToInt()
     /** Quick-add sizes, in ml. */
-    val presets get() = if (this == Ml) listOf(150, 250, 330, 500) else listOf(5, 8, 12, 16).map(::toMl)
+    /** Quick-add buttons, the smallest being one mouthful. */
+    val presets get() = if (this == Ml) listOf(25, 150, 250, 330, 500) else listOf(1, 5, 8, 12, 16).map(::toMl)
+    /** The amount offered before anything has been logged: a glass. */
+    val usual get() = presets[2]
+    /** [MOUTHFUL_ML] in words, and the amounts the setup guide counts out in mouthfuls. */
+    val mouthful get() = if (this == Ml) "About" to "$MOUTHFUL_ML ml" else "Just under" to "1 fl oz"
+    val guide get() = listOf(presets[1], presets[2], presets[4])
     /** An amount picked in the other unit: the same quick-add slot if it was one, else the nearest stop. */
     fun adopt(ml: Int): Int {
         val slot = entries.first { it != this }.presets.indexOf(ml)
@@ -70,8 +80,8 @@ enum class Units(val label: String) {
         return (first..last).map { it * step / perKg to it * step }
     }
     /** The pour gesture's stops: 25 ml or 1 fl oz. */
-    fun snap(ml: Float) = if (this == Ml) ((ml / 25).roundToInt() * 25).coerceIn(50, 1000)
-        else toMl((ml / ML_PER_FLOZ).roundToInt().coerceIn(2, 34))
+    fun snap(ml: Float) = if (this == Ml) ((ml / 25).roundToInt() * 25).coerceIn(25, 1000)
+        else toMl((ml / ML_PER_FLOZ).roundToInt().coerceIn(1, 34))
     /** One tap of the goal's − or +: 50 ml or 2 fl oz. */
     fun stepGoal(goalMl: Int, dir: Int) =
         (if (this == Ml) goalMl + 50 * dir else toMl((goalMl / ML_PER_FLOZ).roundToInt() + 2 * dir)).coerceIn(1000, 6000)
@@ -228,7 +238,7 @@ class Store(context: Context) {
 
     /** The drink and amount logged last, so the quick-add button (and the widget) offer it again. */
     var last: Pair<Drink, Int>
-        get() = (Drink.entries.firstOrNull { it.name == p.getString("last_drink", null) } ?: Drink.Water) to p.getInt("last_ml", profile().units.presets[1])
+        get() = (Drink.entries.firstOrNull { it.name == p.getString("last_drink", null) } ?: Drink.Water) to p.getInt("last_ml", profile().units.usual)
         set(v) { p.edit().putString("last_drink", v.first.name).putInt("last_ml", v.second).apply(); Widget.refresh(app) }
 
     /** Share drinks with Health Connect. Per device (the permission is), so not part of the synced profile. */

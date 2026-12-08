@@ -568,7 +568,7 @@ fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, onDism
             var glassH by remember { mutableIntStateOf(1) }
             val haptic = LocalHapticFeedback.current
             fun pour(v: Float) {
-                raw = v.coerceIn(50f, 1000f)
+                raw = v.coerceIn(25f, 1000f)
                 val snapped = units.snap(raw)
                 if (snapped != ml) { ml = snapped; haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
             }
@@ -578,7 +578,7 @@ fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, onDism
                     .draggable(rememberDraggableState { dy -> pour(raw - dy / (glassH * .8f) * 1000f) }, Orientation.Vertical, onDragStopped = { slosh++ })
                     .semantics {
                         contentDescription = "Amount, drag up or down"
-                        progressBarRangeInfo = ProgressBarRangeInfo(ml.toFloat(), 50f..1000f, steps = 37)
+                        progressBarRangeInfo = ProgressBarRangeInfo(ml.toFloat(), 25f..1000f, steps = 38)
                         setProgress { pour(it); true }
                     }, slosh = slosh, layers = listOf(d to 1f), stiffness = Spring.StiffnessMedium)
                 Spacer(Modifier.width(20.dp))
