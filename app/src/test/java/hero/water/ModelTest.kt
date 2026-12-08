@@ -1,0 +1,91 @@
+package hero.water
+
+import java.time.LocalTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ModelTest {
+    @Test fun goal() {
+        assertEquals(2150, suggestedGoal(Gender.Other, 65, Activity.Chill, Climate.Cold))      // 65*33 = 2145 -> 2150
+        assertEquals(1200, suggestedGoal(Gender.Female, 30, Activity.Chill, Climate.Cold))     // floor
+        assertEquals(5000, suggestedGoal(Gender.Male, 200, Activity.Athlete, Climate.Hot))     // ceiling
+    }
+
+    @Test fun logRoundTrip() {
+        val e = listOf(Entry(LocalTime.of(9, 5, 3), Drink.Coffee, 250), Entry(LocalTime.of(13, 0), Drink.Water, 500))
+        val back = decode(encode(e))
+        assertEquals(e.map { Triple(it.at, it.drink, it.ml) }, back.map { Triple(it.at, it.drink, it.ml) })
+        assertEquals(200, back[0].effectiveMl)
+        assertEquals(emptyList<Entry>(), decode(""))
+        assertEquals(1, decode("garbage;3600,Water,250;1,Nope,1").size)
+    }
+
+    @Test fun streaks() {
+        val t = java.time.LocalDate.of(2026, 12, 7)
+        val days = setOf(t.minusDays(1), t.minusDays(2), t.minusDays(3), t.minusDays(6), t.minusDays(7))
+        assertEquals(3, currentStreak(days, t))              // today not logged yet: streak still alive
+        assertEquals(4, currentStreak(days + t, t))
+        assertEquals(0, currentStreak(setOf(t.minusDays(2)), t)) // missed yesterday: broken
+        assertEquals(3, bestStreak(days))
+        assertEquals(0, bestStreak(emptySet()))
+    }
+
+    @Test fun export() {
+        val t = java.time.LocalDate.of(2026, 12, 7)
+        val logs = mapOf(
+            t to listOf(Entry(LocalTime.of(8, 0), Drink.Coffee, 250), Entry(LocalTime.of(7, 0), Drink.Water, 500)),
+            t.minusDays(1) to listOf(Entry(LocalTime.of(9, 0), Drink.Water, 2000)),
+        )
+        val j = exportJson(Profile(goalMl = 2000), logs, { 2000 }, t, java.time.LocalDateTime.of(2026, 12, 7, 12, 0))
+        val days = j.getJSONArray("days")
+        assertEquals("2026-12-06", days.getJSONObject(0).getString("date"))   // oldest first
+        val today = days.getJSONObject(1)
+        assertEquals(750, today.getInt("total_ml"))
+        assertEquals(700, today.getInt("effective_ml"))                       // coffee counts 80%
+        assertEquals("07:00", today.getJSONArray("drinks").getJSONObject(0).getString("time")) // sorted by time
+        assertTrue(days.getJSONObject(0).getBoolean("goal_met"))
+        assertEquals(2, j.getJSONObject("summary").getInt("current_streak_days"))
+    }
+
+    @Test fun layers() {
+        val e = listOf(Entry(LocalTime.of(8, 0), Drink.Water, 500), Entry(LocalTime.of(9, 0), Drink.Water, 500), Entry(LocalTime.of(10, 0), Drink.Milk, 1000))
+        val l = layersOf(e, 2000)
+        assertEquals(listOf(Drink.Water, Drink.Milk), l.map { it.first })
+        assertEquals(.5f, l[0].second, 1e-4f); assertEquals(.45f, l[1].second, 1e-4f)
+    }
+
+    @Test fun awakeAcrossMidnight() {
+        val owl = Profile(wake = LocalTime.of(10, 0), sleep = LocalTime.of(2, 0))
+        assertTrue(awake(owl, LocalTime.of(1, 0)))
+        assertFalse(awake(owl, LocalTime.of(5, 0)))
+        assertTrue(awake(Profile(), LocalTime.of(12, 0)))
+        assertFalse(awake(Profile(), LocalTime.of(23, 30)))
+    }
+
+    @Test fun awakeWindow() {
+        assertEquals(16, awakeHours(Profile())) // 7 AM..11 PM
+        assertEquals(3, awakeHours(Profile(wake = LocalTime.of(9, 0), sleep = LocalTime.NOON))) // noon "bedtime" slip
+        assertEquals(17, awakeHours(Profile(wake = LocalTime.of(10, 0), sleep = LocalTime.of(3, 0)))) // past midnight
+    }
+
+    @Test fun nudges() {
+        val p = Profile(goalMl = 2000) // awake 7 AM..11 PM
+        fun say(drank: Int, streak: Int, at: Int) = (0..20).map { nudge(p, drank, streak, LocalTime.of(at, 0), kotlin.random.Random(it)) }
+        assertTrue(say(0, 5, 21).all { "5-day streak" in it.first })        // evening, nothing logged, streak at risk
+        assertTrue(say(0, 0, 21).none { "streak" in it.first })             // no streak, nothing to lose
+        assertTrue(say(1600, 0, 12).all { "400 ml to go" in it.first })     // nearly there
+        assertTrue(say(200, 0, 15).all { "800 ml behind" in it.second })    // half the day gone, 1,000 due
+        assertTrue(say(900, 0, 22).all { "1,100 ml" in it.second })         // last call before bed
+        assertTrue(say(2400, 0, 12).none { "to go" in it.first })           // past goal: no "0 ml to go"
+        assertEquals(2, say(800, 0, 13).toSet().size)                       // on pace: both variants show up
+    }
+
+    @Test fun syncMerge() {
+        // Phone logged 8:00 water + 9:00 tea, tablet logged 8:00 water + 12:00 coffee: union keeps one 8:00 water, in time order.
+        assertEquals("28800,Water,250;32400,Tea,200;43200,Coffee,150",
+            unionLogs("28800,Water,250;32400,Tea,200", "43200,Coffee,150;28800,Water,250"))
+        assertEquals("28800,Water,250", unionLogs("", "28800,Water,250"))
+    }
+}

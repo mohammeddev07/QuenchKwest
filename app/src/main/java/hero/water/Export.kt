@@ -1,0 +1,91 @@
+package hero.water
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * A self-describing JSON export an AI assistant can read without further explanation:
+ * a plain-language "about", the profile, hydration factors, a summary, then one object per day.
+ */
+fun exportJson(p: Profile, logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate) -> Int, today: LocalDate = LocalDate.now(), now: LocalDateTime = LocalDateTime.now()): JSONObject {
+    val days = logs.toSortedMap()
+    val stats = days.mapValues { (d, es) -> DayStat(es.sumOf { it.effectiveMl }, goalOn(d)) }
+    val hhmm = DateTimeFormatter.ofPattern("HH:mm")
+    fun avg(xs: Collection<DayStat>) = if (xs.isEmpty()) 0 else xs.sumOf { it.ml } / xs.size
+    val last7 = stats.filterKeys { it > today.minusDays(7) && it <= today }.values
+
+    return JSONObject()
+        .put("app", "Water Hero")
+        .put("format_version", 1)
+        .put("exported_at", now.withNano(0).toString())
+        .put("about", "Daily hydration log. All volumes are millilitres. 'ml' is what was drunk; 'effective_ml' is ml × the " +
+            "drink's hydration factor (water 1.0, coffee 0.8, …) and is what counts toward 'goal_ml'. Only days with at least " +
+            "one drink are listed; a missing date means nothing was logged. Times are local 24-hour clock.")
+        .put("profile", JSONObject()
+            .put("sex", p.gender.label.lowercase())
+            .put("weight_kg", p.weightKg)
+            .put("activity_level", p.activity.label.lowercase())
+            .put("climate", p.climate.label.lowercase())
+            .put("wake_time", p.wake.format(hhmm))
+            .put("bed_time", p.sleep.format(hhmm))
+            .put("current_daily_goal_ml", p.goalMl))
+        .put("hydration_factors", JSONObject().apply { Drink.entries.forEach { put(it.label, Math.round(it.hydration * 100) / 100.0) } })
+        .put("summary", JSONObject()
+            .put("days_logged", days.size)
+            .put("first_day", days.keys.firstOrNull()?.toString() ?: JSONObject.NULL)
+            .put("last_day", days.keys.lastOrNull()?.toString() ?: JSONObject.NULL)
+            .put("current_streak_days", currentStreak(days.keys, today))
+            .put("best_streak_days", bestStreak(days.keys))
+            .put("goal_met_days", stats.values.count { it.hit })
+            .put("average_effective_ml_per_logged_day", avg(stats.values))
+            .put("average_effective_ml_last_7_logged_days", avg(last7)))
+        .put("days", JSONArray().apply {
+            for ((d, es) in days) {
+                val st = stats.getValue(d)
+                put(JSONObject()
+                    .put("date", d.toString())
+                    .put("weekday", d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH))
+                    .put("goal_ml", st.goal)
+                    .put("total_ml", es.sumOf { it.ml })
+                    .put("effective_ml", st.ml)
+                    .put("percent_of_goal", st.ml * 100 / st.goal)
+                    .put("goal_met", st.hit)
+                    .put("drinks", JSONArray().apply {
+                        es.sortedBy { it.at }.forEach {
+                            put(JSONObject().put("time", it.at.format(hhmm)).put("drink", it.drink.label)
+                                .put("ml", it.ml).put("effective_ml", it.effectiveMl))
+                        }
+                    }))
+            }
+        })
+}
+
+/** Writes the export to the cache and opens the share sheet with a ready-made prompt, e.g. straight into an AI chat app. */
+fun shareExport(c: Context, store: Store) {
+    val json = exportJson(store.profile(), store.logs(), store::goalOn)
+    val dir = File(c.cacheDir, "exports").apply { mkdirs() }
+    val file = File(dir, "water-hero-${LocalDate.now()}.json").apply { writeText(json.toString(2)) }
+    val uri = FileProvider.getUriForFile(c, "${c.packageName}.files", file)
+    val prompt = "Here is my hydration log from Water Hero (JSON attached). Please look at how much I drink each day, " +
+        "spot patterns (time of day, weekdays, drink types), tell me how I'm doing against my goal, and give me a few " +
+        "specific, practical tips to drink more consistently."
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "application/json"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_TEXT, prompt)
+        putExtra(Intent.EXTRA_SUBJECT, "Water Hero hydration log")
+        clipData = ClipData.newRawUri(file.name, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    c.startActivity(Intent.createChooser(send, "Export hydration data"))
+}

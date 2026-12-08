@@ -1,0 +1,340 @@
+package hero.water
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/** The colour a day "fills" with in the calendar: the buddy's drink, except milk, which would vanish on cream. */
+fun fillColor(b: Buddy) = if (b == Buddy.Milk) b.accent else b.liquid
+
+@Composable
+fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val today = LocalDate.now()
+    var month by remember { mutableStateOf(YearMonth.from(today)) }
+    var selected by remember { mutableStateOf(today) }
+    val first = history.keys.minOrNull()?.let(YearMonth::from) ?: YearMonth.from(today)
+
+    Surface(Modifier.fillMaxSize(), color = Cream) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(bottom = 24.dp)) {
+            Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton("Back", onBack) { Chevron(left = true) }
+                Text("History", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            }
+            StreakCard(p, history.keys, today, Modifier.padding(horizontal = 20.dp).enter(0))
+            Spacer(Modifier.height(16.dp))
+            Card(Modifier.enter(1)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton("Previous month", { month = month.minusMonths(1) }, enabled = month > first) { Chevron(left = true) }
+                    AnimatedContent(month, Modifier.weight(1f), transitionSpec = {
+                        val dir = if (targetState > initialState) 1 else -1
+                        (slideInVertically { dir * it } + fadeIn()) togetherWith (slideOutVertically { -dir * it } + fadeOut())
+                    }, label = "monthTitle") {
+                        Text(it.format(DateTimeFormatter.ofPattern("MMMM yyyy")), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    }
+                    IconButton("Next month", { month = month.plusMonths(1) }, enabled = month < YearMonth.from(today)) { Chevron(left = false) }
+                }
+                Spacer(Modifier.height(8.dp))
+                AnimatedContent(month, transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(tween(320)) { dir * it / 2 } + fadeIn(tween(240))) togetherWith (slideOutHorizontally(tween(320)) { -dir * it / 2 } + fadeOut(tween(160)))
+                }, label = "month") { m -> MonthGrid(p, m, history, today, selected) { selected = it } }
+                Spacer(Modifier.height(12.dp))
+                MonthStats(month, history)
+            }
+            Spacer(Modifier.height(16.dp))
+            AnimatedContent(selected, transitionSpec = { (fadeIn(tween(220)) + slideInVertically { it / 6 }) togetherWith fadeOut(tween(120)) }, label = "day") { d ->
+                DayDetail(p, d, history[d], remember(d, history) { store.day(d) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    Surface(modifier.padding(horizontal = 20.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = Color.White, border = BorderStroke(1.dp, Line)) {
+        Column(Modifier.padding(16.dp)) { content() }
+    }
+
+@Composable
+fun IconButton(desc: String, onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
+    val (src, s) = rememberSquish()
+    Surface(onClick, Modifier.size(48.dp).semantics { contentDescription = desc }, enabled = enabled, shape = CircleShape,
+        color = Color.Transparent, interactionSource = src) {
+        Box(Modifier.padding(15.dp).fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (enabled) 1f else .25f }) { content() }
+        }
+    }
+}
+
+@Composable
+fun ShareGlyph(modifier: Modifier) = Canvas(modifier) { // tray with an arrow out of it
+    val w = size.width; val sw = 2.dp.toPx()
+    drawLine(Ink, Offset(w / 2, w * .62f), Offset(w / 2, 0f), sw, StrokeCap.Round)
+    drawLine(Ink, Offset(w / 2, 0f), Offset(w * .22f, w * .28f), sw, StrokeCap.Round)
+    drawLine(Ink, Offset(w / 2, 0f), Offset(w * .78f, w * .28f), sw, StrokeCap.Round)
+    drawPath(Path().apply { moveTo(w * .08f, w * .5f); lineTo(w * .08f, w); lineTo(w * .92f, w); lineTo(w * .92f, w * .5f) },
+        Ink, style = Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+}
+
+@Composable
+fun Chevron(left: Boolean, color: Color = Ink) = Canvas(Modifier.fillMaxSize().padding(horizontal = 2.dp)) {
+    val w = size.width; val h = size.height
+    val a = if (left) .7f else .3f; val b = if (left) .3f else .7f
+    drawLine(color, Offset(w * a, 0f), Offset(w * b, h / 2), 2.5.dp.toPx(), StrokeCap.Round)
+    drawLine(color, Offset(w * b, h / 2), Offset(w * a, h), 2.5.dp.toPx(), StrokeCap.Round)
+}
+
+// ---------- Streak ----------
+
+@Composable
+private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, modifier: Modifier) {
+    val streak = currentStreak(logged, today)
+    val best = bestStreak(logged)
+    val doneToday = today in logged
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = Color(0xFFFFE9D6)) {
+        Column(Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Flame(lit = doneToday || streak > 0, Modifier.size(56.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        RollingNumber(streak, MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 50.sp, color = Color(0xFFE8590C)))
+                        Text(" day streak", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                    }
+                    Text(
+                        when {
+                            doneToday -> "Logged today. ${p.buddy.cat} is proud."
+                            streak > 0 -> "Log a drink today to keep it going."
+                            else -> "Log a drink to start a streak."
+                        }, style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$best", style = MaterialTheme.typography.titleLarge)
+                    Text("best", style = MaterialTheme.typography.labelMedium.copy(color = Muted))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            // This week, Monday first: a dot per day, ticked when logged.
+            val monday = today.with(DayOfWeek.MONDAY)
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                for (i in 0..6) {
+                    val d = monday.plusDays(i.toLong())
+                    val on = d in logged
+                    val s by animateFloatAsState(if (on) 1f else .0f, spring(.45f, Spring.StiffnessLow), label = "tick")
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(d.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), style = MaterialTheme.typography.labelMedium.copy(color = if (d == today) Ink else Muted))
+                        Spacer(Modifier.height(6.dp))
+                        Box(Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = if (d > today) .4f else 1f))
+                            .then(if (d == today) Modifier.border(2.dp, Color(0xFFE8590C), CircleShape) else Modifier), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(34.dp * s).clip(CircleShape).background(Color(0xFFFF8A3D)))
+                            if (on) Canvas(Modifier.size(14.dp)) { // tick
+                                val w = size.width
+                                drawPath(Path().apply { moveTo(w * .1f, w * .55f); lineTo(w * .4f, w * .82f); lineTo(w * .92f, w * .2f) },
+                                    Color.White, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A code-drawn flame that flickers when lit and sits grey when the streak is out. */
+@Composable
+fun Flame(lit: Boolean, modifier: Modifier) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "flame")
+    val f by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "f")
+    Canvas(modifier.aspectRatio(.8f)) {
+        val w = size.width; val h = size.height
+        val sway = if (lit) (f - .5f) * w * .08f else 0f
+        fun flame(scale: Float, color: Color) {
+            val cx = w / 2; val bottom = h * .98f; val fw = w * scale; val fh = h * scale
+            drawPath(Path().apply {
+                moveTo(cx + sway * 1.6f, bottom - fh)
+                cubicTo(cx + fw * .55f, bottom - fh * .6f, cx + fw * .5f, bottom - fh * .1f, cx, bottom)
+                cubicTo(cx - fw * .5f, bottom - fh * .1f, cx - fw * .55f, bottom - fh * .6f, cx + sway * 1.6f, bottom - fh)
+                close()
+            }, color)
+        }
+        if (lit) { flame(1f, Color(0xFFFF6A1A)); flame(.68f + f * .04f, Color(0xFFFFA23A)); flame(.38f, Color(0xFFFFE08A)) }
+        else { flame(1f, Color(0xFFD9D2C7)); flame(.55f, Color(0xFFEAE4DA)) }
+    }
+}
+
+@Composable
+fun RollingNumber(n: Int, style: androidx.compose.ui.text.TextStyle) =
+    AnimatedContent(n, transitionSpec = {
+        val up = targetState > initialState
+        (slideInVertically(spring(.6f, Spring.StiffnessMediumLow)) { if (up) it else -it } + fadeIn()) togetherWith
+            (slideOutVertically { if (up) -it else it } + fadeOut())
+    }, label = "roll") { Text("$it", style = style) }
+
+// ---------- Calendar ----------
+
+@Composable
+private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>, today: LocalDate, selected: LocalDate, pick: (LocalDate) -> Unit) {
+    val lead = m.atDay(1).dayOfWeek.value - 1 // Monday-first
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            DayOfWeek.entries.forEach {
+                Text(it.getDisplayName(TextStyle.NARROW, Locale.getDefault()), Modifier.weight(1f), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelMedium.copy(color = Muted))
+            }
+        }
+        val cells = lead + m.lengthOfMonth()
+        for (week in 0 until (cells + 6) / 7) {
+            Row(Modifier.fillMaxWidth()) {
+                for (col in 0..6) {
+                    val dayNum = week * 7 + col - lead + 1
+                    Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+                        if (dayNum in 1..m.lengthOfMonth()) {
+                            val d = m.atDay(dayNum)
+                            DayCell(d, history[d], fillColor(p.buddy), p.buddy.accent, d == today, d == selected, d > today) { pick(d) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A day is a little round glass: it fills to that day's percentage; a full one gets a gold rim. */
+@Composable
+private fun DayCell(d: LocalDate, stat: DayStat?, liquid: Color, accent: Color, isToday: Boolean, isSelected: Boolean, future: Boolean, onClick: () -> Unit) {
+    val fill by animateFloatAsState((stat?.fraction ?: 0f).coerceIn(0f, 1f), spring(.7f, Spring.StiffnessVeryLow), label = "dayfill")
+    val ring by animateDpAsState(if (isSelected) 2.5.dp else 0.dp, spring(.5f), label = "ring")
+    Box(Modifier.fillMaxSize().padding(3.dp).clip(CircleShape)
+        .clickable(enabled = !future, onClick = onClick)
+        .semantics { contentDescription = "${d.format(DateTimeFormatter.ofPattern("MMMM d"))}: ${stat?.ml ?: 0} ml" },
+        contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2
+            drawCircle(if (future) Color(0xFFF7F3EC) else Color(0xFFF1EADF), r)
+            if (fill > 0f) clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset.Zero, size)) }) {
+                drawRect(liquid.copy(alpha = .9f), Offset(0f, size.height * (1 - fill)), Size(size.width, size.height * fill))
+            }
+            if (stat?.hit == true) drawCircle(Color(0xFFFFC44D), r - 1.5.dp.toPx(), style = Stroke(3.dp.toPx()))
+            if (isToday) drawCircle(accent, r - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+            if (ring > 0.dp) drawCircle(Ink, r - ring.toPx() / 2, style = Stroke(ring.toPx()))
+        }
+        Text("${d.dayOfMonth}", style = MaterialTheme.typography.labelMedium.copy(
+            fontSize = 14.sp, color = when { future -> Muted.copy(alpha = .5f); fill > .55f -> Color.White; else -> Ink }))
+    }
+}
+
+@Composable
+private fun MonthStats(m: YearMonth, history: Map<LocalDate, DayStat>) {
+    val days = history.filterKeys { YearMonth.from(it) == m }.values
+    val hit = days.count { it.hit }
+    val avg = if (days.isEmpty()) 0 else days.sumOf { it.ml } / days.size
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Stat("$hit", "goals hit", Modifier.weight(1f))
+        Stat("${days.size}", "days logged", Modifier.weight(1f))
+        Stat("%,d".format(avg), "avg ml / day", Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun Stat(value: String, label: String, modifier: Modifier) =
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFFF8F2E9)).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleLarge)
+        Text(label, style = MaterialTheme.typography.labelMedium.copy(color = Muted))
+    }
+
+@Composable
+private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<Entry>) {
+    Card {
+        Text(d.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")), style = MaterialTheme.typography.titleLarge)
+        val goal = stat?.goal ?: p.goalMl
+        val ml = stat?.ml ?: 0
+        Text("%,d of %,d ml · %d%%".format(ml, goal, (ml * 100f / goal).roundToInt()) + if (stat?.hit == true) " · goal hit" else "",
+            style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(10.dp))
+        // progress bar in the buddy's drink colour
+        val f by animateFloatAsState((ml / goal.toFloat()).coerceIn(0f, 1f), spring(.8f, Spring.StiffnessLow), label = "bar")
+        Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Color(0xFFF1EADF))) {
+            Box(Modifier.fillMaxWidth(f).height(10.dp).clip(CircleShape).background(fillColor(p.buddy)))
+        }
+        Spacer(Modifier.height(6.dp))
+        if (entries.isEmpty()) Text("No drinks logged this day.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+        entries.reversed().forEach { e ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp).clip(CircleShape).background(e.drink.color.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
+                    Droplet(e.drink.color, Modifier.height(16.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Text("${e.drink.label} · ${e.ml} ml", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(e.at.format(timeFmt), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}

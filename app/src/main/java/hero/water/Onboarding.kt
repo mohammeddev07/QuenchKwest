@@ -1,0 +1,508 @@
+package hero.water
+
+import android.Manifest
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private enum class Step { Welcome, Buddy, Gender, Weight, Activity, Climate, Schedule, Goal, Reminders, Ready }
+
+val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
+
+@Composable
+fun Onboarding(onDone: (Profile) -> Unit) {
+    var step by rememberSaveable { mutableStateOf(Step.Welcome) }
+    var p by remember { mutableStateOf(Profile()) }
+    var goalTouched by remember { mutableStateOf(false) }
+    var answered by remember { mutableStateOf(setOf<Step>()) } // no pre-selected answers on question pages
+    fun go(to: Step) {
+        if (to == Step.Goal && !goalTouched) p = p.copy(goalMl = suggestedGoal(p.gender, p.weightKg, p.activity, p.climate))
+        answered += step
+        step = to
+    }
+    BackHandler(step != Step.Welcome) { step = Step.entries[step.ordinal - 1] }
+    val next = { go(Step.entries[step.ordinal + 1]) }
+
+    HeroTheme(p.buddy) { Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        // top bar: back + progress (hidden on the first and last page)
+        val showBar = step != Step.Welcome && step != Step.Ready
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
+                Surface(onClick = { step = Step.entries[step.ordinal - 1] }, shape = CircleShape, color = Color.Transparent,
+                    modifier = Modifier.size(48.dp).semantics { contentDescription = "Back" }) {
+                    Canvas(Modifier.padding(16.dp)) { // chevron
+                        val w = size.width; val h = size.height
+                        drawLine(Ink, Offset(w * .65f, 0f), Offset(w * .25f, h / 2), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(Ink, Offset(w * .25f, h / 2), Offset(w * .65f, h), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
+                }
+            }
+            if (showBar) {
+                val progress by animateFloatAsState(step.ordinal / (Step.entries.size - 2f), spring(.8f, Spring.StiffnessLow), label = "progress")
+                Box(Modifier.weight(1f).padding(end = 56.dp).height(8.dp).clip(CircleShape).background(Line)) {
+                    Box(Modifier.fillMaxWidth(progress).height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                }
+            }
+        }
+
+        AnimatedContent(step, Modifier.weight(1f), transitionSpec = {
+            val dir = if (targetState > initialState) 1 else -1
+            (slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { dir * it / 3 } + fadeIn(tween(300, 90))) togetherWith
+                (slideOutHorizontally(tween(420, easing = FastOutSlowInEasing)) { -dir * it / 3 } + fadeOut(tween(160)))
+        }, label = "step") { s ->
+            Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+                when (s) {
+                    Step.Welcome -> Welcome(next)
+                    Step.Buddy -> BuddyPage(p.buddy, next) { p = p.copy(buddy = it) }
+                    Step.Gender -> Question("How should we size your goal?", "Bodies use water differently. This only tunes the math.") {
+                        Gender.entries.forEachIndexed { i, g ->
+                            Choice(g.label, null, s in answered && p.gender == g, i) { p = p.copy(gender = g); next() }
+                        }
+                    }
+                    Step.Weight -> WeightPage(p.weightKg, next) { p = p.copy(weightKg = it) }
+                    Step.Activity -> Question("How active is a usual day?", "Sweat counts. More movement, more sips.", mascot = false) {
+                        Activity.entries.forEachIndexed { i, a ->
+                            Choice(a.label, a.note, s in answered && p.activity == a, i, cat = listOf(CatAnim.Sleep, CatAnim.Idle, CatAnim.Run)[i]) {
+                                p = p.copy(activity = a); next()
+                            }
+                        }
+                    }
+                    Step.Climate -> Question("What's the weather like?", "Warm days pull more water out of you.") {
+                        Climate.entries.forEachIndexed { i, c ->
+                            Choice("${listOf("❄️", "⛅", "☀️")[i]}  ${c.label}", listOf("Below 15°C", "15–25°C", "Above 25°C")[i], s in answered && p.climate == c, i) {
+                                p = p.copy(climate = c); next()
+                            }
+                        }
+                    }
+                    Step.Schedule -> SchedulePage(p, next) { p = it }
+                    Step.Goal -> GoalPage(p, next) { goalTouched = true; p = p.copy(goalMl = it) }
+                    Step.Reminders -> RemindersPage(p) { on -> p = p.copy(reminders = on); next() }
+                    Step.Ready -> ReadyPage(p) { onDone(p) }
+                }
+            }
+        }
+    } }
+}
+
+// ---------- Page scaffolding ----------
+
+@Composable
+private fun Title(title: String, sub: String?) {
+    Spacer(Modifier.height(12.dp))
+    Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.enter(0))
+    if (sub != null) {
+        Spacer(Modifier.height(8.dp))
+        Text(sub, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.enter(1))
+    }
+    Spacer(Modifier.height(28.dp))
+}
+
+@Composable
+private fun Question(title: String, sub: String, mascot: Boolean = true, options: @Composable () -> Unit) {
+    Title(title, sub)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { options() }
+    if (mascot) Box(Modifier.fillMaxSize().enter(6), contentAlignment = Alignment.BottomEnd) { Cat(CatAnim.Idle, Modifier.height(140.dp).padding(bottom = 12.dp)) }
+}
+
+/** Single-choice row. Tapping selects and advances (one tap per question). */
+@Composable
+private fun Choice(label: String, note: String?, selected: Boolean, index: Int, cat: CatAnim? = null, onClick: () -> Unit) {
+    OptionCard(selected, onClick, Modifier.fillMaxWidth().enter(index + 2)) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = if (cat != null) 10.dp else 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (cat != null) { Cat(cat, Modifier.size(64.dp), playing = selected); Spacer(Modifier.width(14.dp)) }
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.titleMedium)
+                if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium)
+            }
+            Radio(selected)
+        }
+    }
+}
+
+@Composable
+private fun Radio(selected: Boolean) {
+    val accent = MaterialTheme.colorScheme.primary
+    val dot by animateDpAsState(if (selected) 12.dp else 0.dp, spring(.45f, Spring.StiffnessMedium), label = "dot")
+    Box(Modifier.size(26.dp).clip(CircleShape).background(if (selected) accent.copy(alpha = .15f) else Line), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(dot).clip(CircleShape).background(accent))
+    }
+}
+
+@Composable
+private fun Bottom(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Spacer(Modifier.height(12.dp))
+    BigButton(text, Modifier.padding(bottom = 16.dp), enabled, onClick)
+}
+
+// ---------- Pages ----------
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.Welcome(next: () -> Unit) {
+    // The cat runs in from off-screen, skids to a stop, sits, then the copy rises in.
+    var arrived by remember { mutableStateOf(false) }
+    val x = remember { Animatable(-1.4f) }
+    LaunchedEffect(Unit) { x.animateTo(0f, tween(1500, easing = FastOutSlowInEasing)); arrived = true }
+    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.weight(1f))
+        BoxWithConstraints(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.BottomCenter) {
+            val w = maxWidth
+            val pop by animateFloatAsState(if (arrived) 1f else 0f, spring(.45f, Spring.StiffnessLow), label = "bubble")
+            Box(Modifier.align(Alignment.TopCenter).offset(x = 70.dp).graphicsLayer {
+                alpha = pop.coerceIn(0f, 1f); scaleX = .6f + .4f * pop; scaleY = .6f + .4f * pop
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
+            }) {
+                Surface(shape = RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp), color = Color.White, shadowElevation = 2.dp) {
+                    Text("Meow! Thirsty?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                }
+            }
+            Cat(if (arrived) CatAnim.Idle else CatAnim.Run, Modifier.height(180.dp).offset(x = w * x.value))
+        }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Bottom) {
+            Buddy.entries.forEachIndexed { i, b -> Bobbing(i) { VesselArt(b, .35f + i * .15f, Modifier.height(64.dp)) } }
+        }
+        Spacer(Modifier.weight(1f))
+        if (arrived) {
+            Text("Water Hero", style = MaterialTheme.typography.displayLarge, modifier = Modifier.enter(0))
+            Spacer(Modifier.height(10.dp))
+            Text("Every sip fills your buddy up.\nKeep them topped up and they'll keep you going.",
+                style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.enter(1))
+        } else Spacer(Modifier.height(130.dp))
+        Spacer(Modifier.height(24.dp))
+    }
+    Box(Modifier.enter(3)) { Bottom("Get started", onClick = next) }
+}
+
+@Composable
+private fun Bobbing(i: Int, content: @Composable () -> Unit) {
+    val y = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(i * 180L)
+        while (true) { y.animateTo(-6f, tween(900, easing = FastOutSlowInEasing)); y.animateTo(0f, tween(900, easing = FastOutSlowInEasing)) }
+    }
+    Box(Modifier.graphicsLayer { translationY = y.value * density }) { content() }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.BuddyPage(buddy: Buddy, next: () -> Unit, pick: (Buddy) -> Unit) {
+    Title("Pick your hydration buddy", "Their drink fills up as you do.")
+    var jumps by remember { mutableIntStateOf(0) }
+    var jumping by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            AnimatedContent(buddy, transitionSpec = {
+                (fadeIn(tween(220, 120)) + scaleIn(spring(.55f, Spring.StiffnessLow), .7f)) togetherWith (fadeOut(tween(120)) + scaleOut(tween(160), .8f))
+            }, label = "vessel") { b -> VesselArt(b, .62f, Modifier.sizeIn(maxWidth = 200.dp, maxHeight = 250.dp), slosh = jumps) }
+            Cat(if (jumping) CatAnim.Jump else CatAnim.Idle, Modifier.height(130.dp).offset(x = (-10).dp), replayKey = jumps) { jumping = false }
+        }
+    }
+    AnimatedContent(buddy, transitionSpec = { (fadeIn() + slideInVertically { it / 2 }) togetherWith (fadeOut() + slideOutVertically { -it / 2 }) },
+        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp), label = "name") { b ->
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Meet ${b.cat}", style = MaterialTheme.typography.titleLarge)
+            Text(b.tagline, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Buddy.entries.chunked(2).forEachIndexed { r, row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEachIndexed { c, b ->
+                    OptionCard(buddy == b, { if (buddy != b) { pick(b); jumping = true; jumps++ } }, Modifier.weight(1f).enter(2 + r * 2 + c)) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            VesselArt(b, .55f, Modifier.height(48.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(b.cat, style = MaterialTheme.typography.titleMedium)
+                                Text(b.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Bottom("Choose ${buddy.cat}", onClick = next)
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.WeightPage(kg: Int, next: () -> Unit, set: (Int) -> Unit) {
+    var lb by rememberSaveable { mutableStateOf(false) }
+    Title("What do you weigh?", "Drag the ruler. It's the biggest factor in your goal.")
+    Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        val shown = if (lb) (kg * 2.20462).roundToInt() else kg
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.enter(2)) {
+            AnimatedContent(shown, transitionSpec = {
+                val up = targetState > initialState
+                (slideInVertically(tween(160)) { if (up) it / 2 else -it / 2 } + fadeIn(tween(160))) togetherWith
+                    (slideOutVertically(tween(160)) { if (up) -it / 2 else it / 2 } + fadeOut(tween(120)))
+            }, label = "weight") { Text("$it", style = MaterialTheme.typography.displayLarge.copy(fontSize = 88.sp, lineHeight = 90.sp)) }
+            Text(if (lb) " lb" else " kg", style = MaterialTheme.typography.titleLarge.copy(color = Muted), modifier = Modifier.padding(bottom = 16.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Segmented(listOf("kg", "lb"), if (lb) 1 else 0, Modifier.enter(3)) { lb = it == 1 }
+        Spacer(Modifier.height(36.dp))
+        Ruler(kg, 30..200, set, Modifier.enter(4))
+    }
+    Bottom("Continue", onClick = next)
+}
+
+@Composable
+fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    BoxWithConstraints(modifier.width(180.dp).height(44.dp).clip(CircleShape).background(Line)) {
+        val w = maxWidth / options.size
+        val x by animateDpAsState(w * selected, spring(.7f, Spring.StiffnessMediumLow), label = "seg")
+        Box(Modifier.offset(x = x).width(w).height(44.dp).padding(4.dp).clip(CircleShape).background(Color.White))
+        Row {
+            options.forEachIndexed { i, o ->
+                Surface(onClick = { onSelect(i) }, color = Color.Transparent, modifier = Modifier.width(w).height(44.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Text(o, style = MaterialTheme.typography.labelLarge.copy(color = if (i == selected) accent else Muted)) }
+                }
+            }
+        }
+    }
+}
+
+/** Direct-manipulation ruler: drag to move, release snaps to the nearest whole unit with a spring. */
+@Composable
+private fun Ruler(value: Int, range: IntRange, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val haptic = LocalHapticFeedback.current
+    val accent = MaterialTheme.colorScheme.primary
+    val measurer = rememberTextMeasurer()
+    val scope = rememberCoroutineScope()
+    val pos = remember { Animatable(value.toFloat()) }
+    var last by remember { mutableIntStateOf(value) }
+    val spacing = 12.dp
+    Canvas(modifier.fillMaxWidth().height(90.dp)
+        .semantics { contentDescription = "Weight ruler, $value" }
+        .pointerInput(Unit) {
+            detectHorizontalDragGestures(onDragEnd = {
+                scope.launch { pos.animateTo(pos.value.roundToInt().toFloat(), spring(.7f, Spring.StiffnessMediumLow)) }
+            }) { change, dx ->
+                change.consume()
+                val v = (pos.value - dx / spacing.toPx()).coerceIn(range.first.toFloat(), range.last.toFloat())
+                scope.launch { pos.snapTo(v) }
+                val r = v.roundToInt()
+                if (r != last) { last = r; onChange(r); haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
+            }
+        }) {
+        val sp = spacing.toPx(); val cx = size.width / 2
+        val first = (pos.value - cx / sp).toInt() - 1
+        val lastTick = (pos.value + cx / sp).toInt() + 1
+        for (i in first..lastTick) {
+            if (i !in range) continue
+            val x = cx + (i - pos.value) * sp
+            val fade = 1f - (kotlin.math.abs(x - cx) / cx).coerceIn(0f, 1f) * .85f
+            val h = when { i % 10 == 0 -> 40.dp.toPx(); i % 5 == 0 -> 28.dp.toPx(); else -> 16.dp.toPx() }
+            drawLine(Muted.copy(alpha = .6f * fade), Offset(x, 0f), Offset(x, h), 2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+            if (i % 10 == 0) {
+                val t = measurer.measure("$i", MaterialTheme_label)
+                drawText(t, color = Muted.copy(alpha = fade), topLeft = Offset(x - t.size.width / 2, 48.dp.toPx()))
+            }
+        }
+        drawLine(accent, Offset(cx, -6.dp.toPx()), Offset(cx, 48.dp.toPx()), 4.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+    }
+}
+
+private val MaterialTheme_label = androidx.compose.ui.text.TextStyle(fontFamily = Outfit, fontSize = 14.sp)
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.SchedulePage(p: Profile, next: () -> Unit, set: (Profile) -> Unit) {
+    Title("When's your day?", "We'll only nudge you while you're awake.")
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ScheduleEditor(p, set, enterFrom = 2)
+        Box(Modifier.fillMaxWidth().weight(1f).enter(4), contentAlignment = Alignment.Center) {
+            Cat(CatAnim.Sleep, Modifier.height(150.dp))
+        }
+    }
+    Bottom("Continue", onClick = next)
+}
+
+/** Wake-up and bedtime rows with a time-picker dialog; shared by onboarding and Settings. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ScheduleEditor(p: Profile, set: (Profile) -> Unit, enterFrom: Int = 0) {
+    var editing by remember { mutableStateOf<Boolean?>(null) } // true = wake, false = sleep
+    TimeRow("☀️", "Wake up", p.wake, enterFrom) { editing = true }
+    TimeRow("🌙", "Bedtime", p.sleep, enterFrom + 1) { editing = false }
+    // Classic slip: "12:00" bedtime picked as noon, which silences every afternoon reminder.
+    if (awakeHours(p) < 8) Text("That's only ${awakeHours(p)} h awake, so reminders stop at ${p.sleep.format(timeFmt)}. Check AM/PM.",
+        style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B)), modifier = Modifier.padding(horizontal = 4.dp))
+    editing?.let { wake ->
+        val t = if (wake) p.wake else p.sleep
+        val state = rememberTimePickerState(t.hour, t.minute)
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            confirmButton = { TextButton({ val v = LocalTime.of(state.hour, state.minute); set(if (wake) p.copy(wake = v) else p.copy(sleep = v)); editing = null }) { Text("Set") } },
+            dismissButton = { TextButton({ editing = null }) { Text("Cancel") } },
+            title = { Text(if (wake) "Wake up" else "Bedtime", style = MaterialTheme.typography.titleLarge) },
+            text = { TimePicker(state) },
+            containerColor = Color.White,
+        )
+    }
+}
+
+@Composable
+private fun TimeRow(icon: String, label: String, t: LocalTime, index: Int, onClick: () -> Unit) {
+    OptionCard(false, onClick, Modifier.fillMaxWidth().enter(index)) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(icon, fontSize = 26.sp)
+            Spacer(Modifier.width(14.dp))
+            Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(t.format(timeFmt), style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.primary))
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.GoalPage(p: Profile, next: () -> Unit, set: (Int) -> Unit) {
+    // Count up and fill the vessel together, then the cat jumps and droplets burst.
+    val shown = remember { Animatable(0f) }
+    var burst by remember { mutableIntStateOf(0) }
+    var jumping by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(350)
+        shown.animateTo(p.goalMl.toFloat(), tween(1400, easing = FastOutSlowInEasing))
+        burst++; jumping = true
+    }
+    LaunchedEffect(p.goalMl) { if (burst > 0) shown.animateTo(p.goalMl.toFloat(), spring(.8f, Spring.StiffnessMedium)) }
+    Title("Your daily goal", "Based on ${p.weightKg} kg · ${p.activity.label.lowercase()} · ${p.climate.label.lowercase()} weather")
+    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            VesselArt(p.buddy, if (burst > 0) 1f else shown.value / p.goalMl, Modifier.sizeIn(maxWidth = 180.dp, maxHeight = 220.dp), slosh = burst)
+            Cat(if (jumping) CatAnim.Jump else CatAnim.Idle, Modifier.height(120.dp).offset(x = (-8).dp), replayKey = burst) { jumping = false }
+        }
+        Burst(burst, listOf(p.buddy.accent, p.buddy.liquid, Color(0xFFFFC44D), Color(0xFF7FD3F7)), Modifier.fillMaxSize())
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Stepper("−", "Decrease goal") { set((p.goalMl - 50).coerceAtLeast(1000)) }
+        Column(Modifier.width(200.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("%,d".format(shown.value.roundToInt()), style = MaterialTheme.typography.displayLarge)
+            Text("ml a day", style = MaterialTheme.typography.bodyLarge)
+        }
+        Stepper("+", "Increase goal") { set((p.goalMl + 50).coerceAtMost(6000)) }
+    }
+    Text("You can change this any time.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    Bottom("Sounds good", onClick = next)
+}
+
+@Composable
+fun Stepper(symbol: String, desc: String, onClick: () -> Unit) {
+    val (src, s) = rememberSquish()
+    val haptic = LocalHapticFeedback.current
+    Surface({ haptic.performHapticFeedback(HapticFeedbackType.SegmentTick); onClick() }, shape = CircleShape, color = Color.White,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Line), interactionSource = src,
+        modifier = Modifier.size(56.dp).graphicsLayer { scaleX = s; scaleY = s }.semantics { contentDescription = desc }) {
+        Box(contentAlignment = Alignment.Center) { Text(symbol, style = MaterialTheme.typography.headlineLarge) }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.RemindersPage(p: Profile, done: (Boolean) -> Unit) {
+    var waking by remember { mutableStateOf(false) }
+    var granted by remember { mutableStateOf<Boolean?>(null) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> granted = ok; waking = true }
+    Title("Want a gentle nudge?", "${p.buddy.cat} will remind you every 2 hours between ${p.wake.format(timeFmt)} and ${p.sleep.format(timeFmt)}, and stays quiet once you hit your goal.")
+    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // Sleeping cat; the permission answer wakes it with a "!" before moving on.
+        Cat(if (waking) CatAnim.Wake else CatAnim.Sleep, Modifier.height(200.dp).enter(2)) { if (waking) done(granted == true) }
+    }
+    Bottom("Turn on reminders", enabled = !waking) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    TextButton({ done(false) }, Modifier.fillMaxWidth().height(48.dp).padding(bottom = 8.dp), enabled = !waking) {
+        Text("Not now", style = MaterialTheme.typography.labelLarge.copy(color = Muted))
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.ReadyPage(p: Profile, start: () -> Unit) {
+    var burst by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { delay(300); burst = 1 }
+    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Cat(CatAnim.Jump, Modifier.height(190.dp), replayKey = burst)
+            Spacer(Modifier.height(24.dp))
+            Text("You're all set!", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.enter(1))
+            Spacer(Modifier.height(8.dp))
+            Text("${p.buddy.cat} is waiting with an empty ${p.buddy.title.substringBefore(" of").lowercase()}.\nLet's fill it to %,d ml today.".format(p.goalMl),
+                style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.enter(2))
+        }
+        Burst(burst, listOf(p.buddy.accent, Color(0xFFFFC44D), Color(0xFF7FD3F7), Color(0xFFE35D8F)), Modifier.fillMaxSize())
+    }
+    Bottom("Start sipping", onClick = start)
+}
