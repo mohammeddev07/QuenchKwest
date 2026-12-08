@@ -135,7 +135,8 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     val synced = Sync.version.intValue
     LaunchedEffect(synced) { if (synced > 0) entries = store.today() } // drinks logged on another device
     LaunchedEffect(Unit) { while (true) { delay(30_000); if (LocalDate.now() != day) { day = LocalDate.now(); entries = store.today() } } }
-    val history = remember(entries) { store.history() }
+    var rev by remember { mutableIntStateOf(0) } // bumped when History changes a day
+    val history = remember(entries, rev) { store.history() }
     val streak = currentStreak(history.keys)
     var drink by remember { mutableStateOf(store.last.first) }
     var amount by remember { mutableIntStateOf(store.last.second) }
@@ -144,6 +145,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     var slosh by remember { mutableIntStateOf(0) }
     var catAnim by remember { mutableStateOf<CatAnim?>(null) } // one-shot override; null = idle/sleep by time of day
     var burst by remember { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf<Entry?>(null) }
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -156,7 +158,9 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
         val e = Entry(LocalTime.now().withNano(0), d, ml)
         val wasDone = total >= p.goalMl
         val firstToday = entries.isEmpty()
-        commit(entries + e)
+        val next = replaceEntry(entries, null, e)
+        val added = next.first { it.id == e.id } // may be a second later than e
+        commit(next)
         store.last = d to ml
         slosh++; catAnim = CatAnim.Jump
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -165,12 +169,12 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
             snack.currentSnackbarData?.dismiss()
             val msg = if (firstToday) "🔥 ${currentStreak(history.keys + LocalDate.now())}-day streak! Added $ml ml" else "Added $ml ml ${d.label.lowercase()}"
             if (snack.showSnackbar(msg, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                commit(entries - e)
+                commit(replaceEntry(entries, added, null))
         }
     }
     fun remove(e: Entry) {
         val before = entries
-        commit(entries - e)
+        commit(replaceEntry(entries, e, null))
         scope.launch {
             snack.currentSnackbarData?.dismiss()
             if (snack.showSnackbar("Removed ${e.ml} ml ${e.drink.label.lowercase()}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
@@ -200,7 +204,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
             }
             items(entries.reversed(), key = { it.id }) { e ->
-                LogRow(e, Modifier.animateItem()) { remove(e) }
+                LogRow(e, Modifier.animateItem(), onEdit = { editing = e }) { remove(e) }
             }
         }
 
@@ -238,12 +242,19 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = 170.dp).navigationBarsPadding())
         androidx.compose.animation.AnimatedVisibility(showHistory,
             enter = slideInHorizontally(tween(380)) { it } + fadeIn(), exit = slideOutHorizontally(tween(320)) { it } + fadeOut()) {
-            History(p, store, history) { showHistory = false }
+            History(p, store, history, onChanged = { rev++; entries = store.today() }) { showHistory = false }
         }
     }
 
     if (settings) SettingsSheet(p, store, onProfile) { settings = false }
-    if (sheet) DrinkSheet(drink, amount, onDismiss = { sheet = false }) { d, ml -> drink = d; amount = ml; sheet = false; add(d, ml) }
+    if (sheet) DrinkSheet(drink, amount, at = null, onDismiss = { sheet = false }, onDelete = null) { d, ml, _ -> drink = d; amount = ml; sheet = false; add(d, ml) }
+    editing?.let { old ->
+        DrinkSheet(old.drink, old.ml, old.at, onDismiss = { editing = null }, onDelete = { editing = null; remove(old) }) { d, ml, at ->
+            editing = null
+            // Gone already (midnight rolled over under the sheet): don't copy it into the new day.
+            if (entries.any { it.id == old.id }) commit(replaceEntry(entries, old, Entry(minOf(at ?: old.at, LocalTime.now().withNano(0)), d, ml)))
+        }
+    }
 }
 
 @Composable
@@ -451,8 +462,9 @@ private fun Stats(p: Profile, total: Int, progress: Float) {
 private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
 @Composable
-private fun LogRow(e: Entry, modifier: Modifier, onRemove: () -> Unit) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp)).background(Color.White).padding(start = 16.dp),
+private fun LogRow(e: Entry, modifier: Modifier, onEdit: () -> Unit, onRemove: () -> Unit) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp)).background(Color.White)
+        .clickable(onClickLabel = "Edit", onClick = onEdit).padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(CircleShape).background(e.drink.color.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
             Droplet(e.drink.color, Modifier.height(20.dp))
@@ -470,12 +482,15 @@ private fun LogRow(e: Entry, modifier: Modifier, onRemove: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DrinkSheet(current: Drink, amount: Int, onDismiss: () -> Unit, onAdd: (Drink, Int) -> Unit) {
+fun DrinkSheet(current: Drink, amount: Int, at: LocalTime?, onDismiss: () -> Unit, onDelete: (() -> Unit)?, onSave: (Drink, Int, LocalTime?) -> Unit) {
     var d by remember { mutableStateOf(current) }
     var ml by remember { mutableIntStateOf(amount) }
+    var time by remember { mutableStateOf(at) } // null = "log it now": no time row
+    var pickTime by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Cream) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).animateContentSize()) {
-            Text("What are you drinking?", style = MaterialTheme.typography.headlineLarge)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).animateContentSize()) {
+            val title = when { onDelete != null -> "Edit drink"; at != null -> "Add a drink"; else -> "What are you drinking?" }
+            Text(title, style = MaterialTheme.typography.headlineLarge)
             Text("Colour-coded. Some drinks hydrate a little less than water.", style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(16.dp))
             LazyVerticalGrid(GridCells.Fixed(5), Modifier.height(196.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), userScrollEnabled = false) {
@@ -523,9 +538,17 @@ private fun DrinkSheet(current: Drink, amount: Int, onDismiss: () -> Unit, onAdd
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Button({ onAdd(d, ml) }, Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(30.dp),
+            time?.let { t ->
+                TimeRow("🕒", "Time", t, 0) { pickTime = true }
+                Spacer(Modifier.height(12.dp))
+                if (pickTime) TimeDialog("Time", t, { pickTime = false }) { time = it; pickTime = false }
+            }
+            Button({ onSave(d, ml, time) }, Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(30.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
-                Text("Add $ml ml ${d.label.lowercase()}", style = MaterialTheme.typography.labelLarge)
+                Text(if (onDelete != null) "Save" else "Add $ml ml ${d.label.lowercase()}", style = MaterialTheme.typography.labelLarge)
+            }
+            onDelete?.let { delete ->
+                TextButton(delete, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Delete drink", style = MaterialTheme.typography.labelLarge.copy(color = Color(0xFFD9472B))) }
             }
         }
     }

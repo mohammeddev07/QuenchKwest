@@ -405,21 +405,28 @@ fun ScheduleEditor(p: Profile, set: (Profile) -> Unit, enterFrom: Int = 0) {
     if (awakeHours(p) < 8) Text("That's only ${awakeHours(p)} h awake, so reminders stop at ${p.sleep.format(timeFmt)}. Check AM/PM.",
         style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B)), modifier = Modifier.padding(horizontal = 4.dp))
     editing?.let { wake ->
-        val t = if (wake) p.wake else p.sleep
-        val state = rememberTimePickerState(t.hour, t.minute)
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            confirmButton = { TextButton({ val v = LocalTime.of(state.hour, state.minute); set(if (wake) p.copy(wake = v) else p.copy(sleep = v)); editing = null }) { Text("Set") } },
-            dismissButton = { TextButton({ editing = null }) { Text("Cancel") } },
-            title = { Text(if (wake) "Wake up" else "Bedtime", style = MaterialTheme.typography.titleLarge) },
-            text = { TimePicker(state) },
-            containerColor = Color.White,
-        )
+        TimeDialog(if (wake) "Wake up" else "Bedtime", if (wake) p.wake else p.sleep, { editing = null }) { v ->
+            set(if (wake) p.copy(wake = v) else p.copy(sleep = v)); editing = null
+        }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeRow(icon: String, label: String, t: LocalTime, index: Int, onClick: () -> Unit) {
+fun TimeDialog(title: String, t: LocalTime, onDismiss: () -> Unit, onSet: (LocalTime) -> Unit) {
+    val state = rememberTimePickerState(t.hour, t.minute)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton({ onSet(LocalTime.of(state.hour, state.minute)) }) { Text("Set") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+        text = { TimePicker(state) },
+        containerColor = Color.White,
+    )
+}
+
+@Composable
+fun TimeRow(icon: String, label: String, t: LocalTime, index: Int, onClick: () -> Unit) {
     OptionCard(false, onClick, Modifier.fillMaxWidth().enter(index)) {
         Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(icon, fontSize = 26.sp)

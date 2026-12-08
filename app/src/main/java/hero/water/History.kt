@@ -39,10 +39,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,24 +71,47 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** The colour a day "fills" with in the calendar: the buddy's drink, except milk, which would vanish on cream. */
 fun fillColor(b: Buddy) = if (b == Buddy.Milk) b.accent else b.liquid
 
 @Composable
-fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onBack: () -> Unit) {
+fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChanged: () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val today = LocalDate.now()
     var month by remember { mutableStateOf(YearMonth.from(today)) }
     var selected by remember { mutableStateOf(today) }
     val first = history.keys.minOrNull()?.let(YearMonth::from) ?: YearMonth.from(today)
+    var rev by remember { mutableIntStateOf(0) } // an edit can change a time without changing any day's totals
+    var editing by remember { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
+    var adding by remember { mutableStateOf<LocalDate?>(null) }
+    val snack = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    fun change(d: LocalDate, old: Entry?, new: Entry?, goal: Int = store.goalOn(d)) {
+        val capped = if (new != null && d == LocalDate.now()) new.copy(at = minOf(new.at, LocalTime.now().withNano(0))) else new
+        store.putDay(d, encode(replaceEntry(store.day(d), old, capped)), goal)
+        rev++; onChanged()
+    }
+    fun delete(d: LocalDate, e: Entry) {
+        val goal = store.goalOn(d) // emptying a day forgets its goal, so Undo has to bring it back
+        change(d, e, null)
+        scope.launch {
+            snack.currentSnackbarData?.dismiss()
+            if (snack.showSnackbar("Removed ${e.ml} ml ${e.drink.label.lowercase()}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
+                change(d, null, e, goal)
+        }
+    }
 
     Surface(Modifier.fillMaxSize(), color = Cream) {
+        Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(bottom = 24.dp)) {
             Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton("Back", onBack) { Chevron(left = true) }
@@ -110,8 +140,23 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onBack: 
             }
             Spacer(Modifier.height(16.dp))
             AnimatedContent(selected, transitionSpec = { (fadeIn(tween(220)) + slideInVertically { it / 6 }) togetherWith fadeOut(tween(120)) }, label = "day") { d ->
-                DayDetail(p, d, history[d], remember(d, history) { store.day(d) })
+                DayDetail(p, d, history[d], remember(d, history, rev) { store.day(d) }, onAdd = { adding = d }) { editing = d to it }
             }
+        }
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        }
+    }
+
+    adding?.let { d ->
+        val (drink, ml) = store.last
+        val now = if (d == today) LocalTime.now().withNano(0) else LocalTime.NOON
+        DrinkSheet(drink, ml, now, onDismiss = { adding = null }, onDelete = null) { k, amount, at ->
+            adding = null; change(d, null, Entry(at ?: now, k, amount))
+        }
+    }
+    editing?.let { (d, old) ->
+        DrinkSheet(old.drink, old.ml, old.at, onDismiss = { editing = null }, onDelete = { editing = null; delete(d, old) }) { k, amount, at ->
+            editing = null; change(d, old, Entry(at ?: old.at, k, amount))
         }
     }
 }
@@ -311,7 +356,7 @@ private fun Stat(value: String, label: String, modifier: Modifier) =
     }
 
 @Composable
-private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<Entry>) {
+private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<Entry>, onAdd: () -> Unit, onEdit: (Entry) -> Unit) {
     Card {
         Text(d.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")), style = MaterialTheme.typography.titleLarge)
         val goal = stat?.goal ?: p.goalMl
@@ -327,7 +372,8 @@ private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<En
         Spacer(Modifier.height(6.dp))
         if (entries.isEmpty()) Text("No drinks logged this day.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
         entries.reversed().forEach { e ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Edit") { onEdit(e) }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(34.dp).clip(CircleShape).background(e.drink.color.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
                     Droplet(e.drink.color, Modifier.height(16.dp))
                 }
@@ -336,5 +382,6 @@ private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<En
                 Text(e.at.format(timeFmt), style = MaterialTheme.typography.bodyMedium)
             }
         }
+        TextButton(onAdd, Modifier.fillMaxWidth()) { Text("+ Add drink", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary)) }
     }
 }

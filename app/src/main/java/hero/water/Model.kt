@@ -70,6 +70,22 @@ data class Entry(val at: LocalTime, val drink: Drink, val ml: Int, val id: Long 
 }
 
 /**
+ * One change to a day's drinks: add ([old] null), delete ([new] null) or edit, back in time order.
+ * A drink is identified by time, type and amount, so a twin of an existing one is nudged by a second.
+ */
+fun replaceEntry(entries: List<Entry>, old: Entry?, new: Entry?): List<Entry> {
+    fun same(a: Entry, b: Entry) = a.at == b.at && a.drink == b.drink && a.ml == b.ml
+    val rest = if (old == null) entries else entries.filterNot { same(it, old) }
+    var e: Entry = new ?: return rest
+    var step = 1L
+    while (rest.any { same(it, e) }) {
+        if (e.at.toSecondOfDay() == 86399) step = -1
+        e = e.copy(at = e.at.plusSeconds(step))
+    }
+    return (rest + e).sortedBy { it.at }
+}
+
+/**
  * Sync state of one day: per drink ("seconds,Drink,ml") the time it was added (+) or removed (-).
  * The newer mark wins, so two devices merge without either overwriting drinks it never saw.
  */

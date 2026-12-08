@@ -96,4 +96,18 @@ class ModelTest {
         assertEquals(mapOf(a to -101L), diffMarks(a, "", 50, phone))      // a slow clock can still delete what it sees
         assertEquals(a, logOf(decodeMarks("junk|1,Nope,1=5|$a=5|x=y")))
     }
+
+    @Test fun editing() {
+        val noon = Entry(LocalTime.NOON, Drink.Water, 250)
+        var l = replaceEntry(emptyList(), null, noon)
+        l = replaceEntry(l, null, Entry(LocalTime.NOON, Drink.Water, 250))
+        assertEquals(listOf(LocalTime.NOON, LocalTime.NOON.plusSeconds(1)), l.map { it.at })
+        l = replaceEntry(l, l[1], l[1].copy(at = LocalTime.of(8, 0)))
+        assertEquals(listOf(8, 12), l.map { it.at.hour })
+        l = replaceEntry(l, l[0], l[0].copy(at = LocalTime.NOON))
+        assertEquals(2, l.map { it.at }.toSet().size)
+        assertEquals(1, replaceEntry(l, l[0], null).size)
+        val late = Entry(LocalTime.of(23, 59, 59), Drink.Water, 250)       // no wrapping round to 00:00
+        assertEquals(listOf(LocalTime.of(23, 59, 58), LocalTime.of(23, 59, 59)), replaceEntry(listOf(late), null, late.copy(id = 1)).map { it.at })
+    }
 }
