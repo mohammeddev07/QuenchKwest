@@ -1,5 +1,8 @@
 package hero.water
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import android.content.res.Resources
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -71,6 +74,24 @@ enum class CatAnim(val loop: Boolean, vararg val frames: Pair<Int, Long>) {
         R.drawable.cat_z5 to 160, R.drawable.cat_z6 to 120, R.drawable.cat_z7 to 120, R.drawable.cat_z8 to 160, R.drawable.cat_z9 to 200),
 }
 
+/** Whose cat is on screen; set by [HeroTheme]. */
+val LocalBuddy = staticCompositionLocalOf { Buddy.Water }
+
+/**
+ * There is one set of cat frames, so each buddy gets its own coat by recolouring them: how strongly each channel follows
+ * the fur's brightness, then a lift. Null leaves the original ginger.
+ */
+internal fun coatOf(buddy: Buddy): List<Float>? {
+    fun coat(r: Float, g: Float, b: Float, liftR: Float, liftG: Float, liftB: Float) = listOf(r to liftR, g to liftG, b to liftB)
+        .flatMap { (k, lift) -> listOf(.3f * k, .59f * k, .11f * k, 0f, lift) } + listOf(0f, 0f, 0f, 1f, 0f)
+    return when (buddy) {
+        Buddy.Water -> null
+        Buddy.Milk -> coat(.9f, .9f, .9f, 68f, 62f, 52f) // cream
+        Buddy.Coffee -> coat(.72f, .52f, .4f, 8f, 4f, 2f) // chocolate
+        Buddy.Cola -> coat(.55f, .55f, .6f, 10f, 10f, 14f) // smoke
+    }
+}
+
 private val frameCache = HashMap<Int, ImageBitmap>()
 private fun frame(res: Resources, id: Int) = frameCache.getOrPut(id) { android.graphics.BitmapFactory.decodeResource(res, id).asImageBitmap() }
 
@@ -85,7 +106,9 @@ fun Cat(anim: CatAnim, modifier: Modifier = Modifier, playing: Boolean = true, r
         do { for ((f, ms) in anim.frames) { id = f; delay(ms) } } while (anim.loop)
         done()
     }
-    Image(frame(res, id), contentDescription = null, modifier = modifier.aspectRatio(89f / 99f), contentScale = ContentScale.Fit)
+    val buddy = LocalBuddy.current
+    val coat = remember(buddy) { coatOf(buddy)?.let { ColorFilter.colorMatrix(ColorMatrix(it.toFloatArray())) } }
+    Image(frame(res, id), contentDescription = null, modifier = modifier.aspectRatio(89f / 99f), contentScale = ContentScale.Fit, colorFilter = coat)
 }
 
 /**

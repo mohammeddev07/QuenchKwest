@@ -167,4 +167,15 @@ class ModelTest {
         assertEquals(listOf(140, 142, 144, 146, 148), lb.map { it.second })
         assertEquals(63.50f, lb.first().first, .01f)
     }
+
+    @Test fun midnightBedtimeSaysWhichNight() {
+        assertEquals("Midnight", timeLabel(LocalTime.MIDNIGHT)); assertEquals("noon", timeLabel(LocalTime.NOON, midSentence = true))
+        assertEquals("11:00 PM", timeLabel(LocalTime.of(23, 0)))
+        fun note(sleep: Int) = bedtimeNote(Profile(wake = LocalTime.of(9, 0), sleep = LocalTime.of(sleep, 0)))
+        assertEquals("End of the day", note(0))
+        assertEquals("Next morning", note(1))
+        assertEquals(null, note(23))
+    }
+
+    @Test fun everyBuddyHasItsOwnCat() = assertEquals(Buddy.entries.size, Buddy.entries.map { coatOf(it) }.toSet().size)
 }

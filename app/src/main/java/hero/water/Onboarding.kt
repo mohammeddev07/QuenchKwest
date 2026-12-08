@@ -397,9 +397,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.SchedulePage(p: Profi
 fun ScheduleEditor(p: Profile, set: (Profile) -> Unit, enterFrom: Int = 0) {
     var editing by remember { mutableStateOf<Boolean?>(null) } // true = wake, false = sleep
     TimeRow("☀️", "Wake up", p.wake, enterFrom) { editing = true }
-    TimeRow("🌙", "Bedtime", p.sleep, enterFrom + 1) { editing = false }
+    TimeRow("🌙", "Bedtime", p.sleep, enterFrom + 1, bedtimeNote(p)) { editing = false }
     // Classic slip: "12:00" bedtime picked as noon, which silences every afternoon reminder.
-    if (awakeHours(p) < 8) Text("That's only ${awakeHours(p)} h awake, so reminders stop at ${p.sleep.format(timeFmt)}. Check AM/PM.",
+    if (awakeHours(p) < 8) Text("That's only ${awakeHours(p)} h awake, so reminders stop at ${timeLabel(p.sleep, true)}. Check AM/PM.",
         style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B)), modifier = Modifier.padding(horizontal = 4.dp))
     editing?.let { wake ->
         TimeDialog(if (wake) "Wake up" else "Bedtime", if (wake) p.wake else p.sleep, { editing = null }) { v ->
@@ -423,13 +423,17 @@ fun TimeDialog(title: String, t: LocalTime, onDismiss: () -> Unit, onSet: (Local
 }
 
 @Composable
-fun TimeRow(icon: String, label: String, t: LocalTime, index: Int, onClick: () -> Unit) {
+fun TimeRow(icon: String, label: String, t: LocalTime, index: Int, note: String? = null, onClick: () -> Unit) {
     OptionCard(false, onClick, Modifier.fillMaxWidth().enter(index)) {
         Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(icon, fontSize = 26.sp)
             Spacer(Modifier.width(14.dp))
-            Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text(t.format(timeFmt), style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.primary))
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.titleMedium)
+                if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium)
+            }
+            Text(timeLabel(t), style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.primary))
+            Text("  ›", style = MaterialTheme.typography.titleLarge.copy(color = Muted))
         }
     }
 }
@@ -482,7 +486,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.RemindersPage(p: Prof
     var waking by remember { mutableStateOf(false) }
     var granted by remember { mutableStateOf<Boolean?>(null) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> granted = ok; waking = true }
-    Title("Want a gentle nudge?", "${p.buddy.cat} will remind you every 2 hours between ${p.wake.format(timeFmt)} and ${p.sleep.format(timeFmt)}, and stays quiet once you hit your goal.")
+    Title("Want a gentle nudge?", "${p.buddy.cat} will remind you every 2 hours between ${timeLabel(p.wake, true)} and ${timeLabel(p.sleep, true)}, and stays quiet once you hit your goal.")
     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
         // Sleeping cat; the permission answer wakes it with a "!" before moving on.
         Cat(if (waking) CatAnim.Wake else CatAnim.Sleep, Modifier.height(200.dp).enter(2)) { if (waking) done(granted == true) }

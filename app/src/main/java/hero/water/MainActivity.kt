@@ -1,5 +1,6 @@
 package hero.water
 
+import androidx.compose.runtime.CompositionLocalProvider
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -99,7 +100,7 @@ val Outfit = FontFamily(outfit(400), outfit(500), outfit(600), outfit(700), outf
 @Composable
 fun HeroTheme(buddy: Buddy, content: @Composable () -> Unit) {
     val t = TextStyle(fontFamily = Outfit, color = Ink)
-    MaterialTheme(
+    CompositionLocalProvider(LocalBuddy provides buddy) { MaterialTheme(
         colorScheme = lightColorScheme(
             primary = buddy.accent, onPrimary = Color.White, inversePrimary = androidx.compose.ui.graphics.lerp(buddy.accent, Color.White, .45f),
             secondaryContainer = Line, background = Cream, surface = Color.White,
@@ -116,7 +117,7 @@ fun HeroTheme(buddy: Buddy, content: @Composable () -> Unit) {
             labelMedium = t.copy(fontSize = 13.sp, fontWeight = FontWeight(600), letterSpacing = .4.sp),
         ),
         content = content,
-    )
+    ) }
 }
 
 // ---------- Shared components ----------

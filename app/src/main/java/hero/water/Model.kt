@@ -97,6 +97,20 @@ fun suggestedGoal(gender: Gender, weightKg: Int, activity: Activity, climate: Cl
     return ((ml / 50).roundToInt() * 50).coerceIn(1200, 5000)
 }
 
+/** A clock time as people say it: "12:00 AM" gets read as either end of the day. */
+fun timeLabel(t: LocalTime, midSentence: Boolean = false): String = when (t) {
+    LocalTime.MIDNIGHT -> if (midSentence) "midnight" else "Midnight"
+    LocalTime.NOON -> if (midSentence) "noon" else "Noon"
+    else -> t.format(timeFmt)
+}
+
+/** Which night a bedtime that doesn't come after the wake time belongs to; null when it's obvious. */
+fun bedtimeNote(p: Profile): String? = when {
+    p.sleep >= p.wake -> null
+    p.sleep == LocalTime.MIDNIGHT -> "End of the day"
+    else -> "Next morning"
+}
+
 /** Inside the wake..sleep window; handles a bedtime past midnight. */
 fun awake(p: Profile, now: LocalTime = LocalTime.now()) =
     if (p.wake < p.sleep) now >= p.wake && now < p.sleep else now >= p.wake || now < p.sleep

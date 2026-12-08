@@ -248,7 +248,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = 170.dp).navigationBarsPadding())
         androidx.compose.animation.AnimatedVisibility(showHistory,
-            enter = slideInHorizontally(tween(380)) { it } + fadeIn(), exit = slideOutHorizontally(tween(320)) { it } + fadeOut()) {
+            enter = slideInHorizontally(tween(380)) { it }, exit = slideOutHorizontally(tween(320)) { it }) {
             History(p, store, history, onChanged = { rev++; entries = store.today() }) { showHistory = false }
         }
     }
@@ -326,7 +326,7 @@ private fun SyncCard() {
     var user by remember { mutableStateOf(Sync.user) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = Color.White, border = BorderStroke(1.dp, Line)) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = Color(0xFFF6EEE2)) {
         Column(Modifier.padding(20.dp)) {
             val u = user
             if (u == null) {
