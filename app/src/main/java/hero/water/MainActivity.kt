@@ -53,7 +53,7 @@ import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     // Sync only while the app is on screen; the first pass on each start catches up on anything missed.
-    override fun onStart() { super.onStart(); Sync.start(this) }
+    override fun onStart() { super.onStart(); Sync.start(this); Health.catchUp(this) }
     override fun onStop() { super.onStop(); Sync.stop() }
 
     override fun onCreate(savedInstanceState: Bundle?) {

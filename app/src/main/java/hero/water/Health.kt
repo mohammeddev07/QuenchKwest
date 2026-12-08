@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Write-only copy of the drink log in Health Connect (Android 14+), in counted (hydration-adjusted) ml so totals match.
  * One thread, one call at a time: a "replace this day" can never interleave with another and duplicate drinks.
- * Failures are logged and dropped; logging a drink never waits on this.
+ * A failed write is logged and made up for by [catchUp]; logging a drink never waits on this.
  */
 object Health {
     const val PERMISSION = "android.permission.health.WRITE_HYDRATION"
@@ -40,7 +40,14 @@ object Health {
 
     /** The whole history, for when sharing is switched on. */
     fun mirrorAll(c: Context) = job(c) { app, hc ->
+        Store(app).healthBehind = false // a failure below sets it again
         replace(hc, Instant.EPOCH, Instant.now().plusSeconds(86_400), Store(app).logs())
+    }
+
+    /** On app start: resends everything if sharing is on and something was missed. */
+    fun catchUp(c: Context) {
+        val store = Store(c)
+        if (store.health && store.healthBehind && granted(c)) mirrorAll(c)
     }
 
     /** Runs [block] once everything queued so far has finished, e.g. to let a broadcast receiver go. */
@@ -51,7 +58,7 @@ object Health {
         val app = c.applicationContext
         queue.execute {
             runCatching { block(app, app.getSystemService(HealthConnectManager::class.java)!!) }
-                .onFailure { Log.w("WaterHero", "Health Connect write failed", it) }
+                .onFailure { Log.w("WaterHero", "Health Connect write failed", it); Store(app).healthBehind = true }
         }
     }
 
@@ -63,7 +70,8 @@ object Health {
             entries.mapNotNull { e ->
                 val at = d.atTime(e.at).atZone(ZoneId.systemDefault()).toInstant()
                 if (at > now) null // one future time (after a time-zone change) would fail the whole batch
-                else HydrationRecord.Builder(Metadata.Builder().build(), at, at.plusMillis(1), Volume.fromLiters(e.effectiveMl / 1000.0)).build()
+                // The id makes a resend replace the record, so a write that lands late can't leave a second copy.
+                else HydrationRecord.Builder(Metadata.Builder().setClientRecordId("$d/${e.at.toSecondOfDay()},${e.drink.name},${e.ml}").build(), at, at.plusMillis(1), Volume.fromLiters(e.effectiveMl / 1000.0)).build()
             }
         }
         records.chunked(500).forEach { chunk -> await { run, done -> hc.insertRecords(chunk, run, done) } }

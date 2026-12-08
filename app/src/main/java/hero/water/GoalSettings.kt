@@ -41,7 +41,7 @@ fun GoalSettings(p: Profile, onProfile: (Profile) -> Unit) {
     }
     var kg by remember(p.weightKg) { mutableIntStateOf(p.weightKg) }
     Text("Weight: ${p.units.weight(kg)}", style = MaterialTheme.typography.bodyMedium)
-    Ruler(p.weightKg, 30..200, { kg = it }, onSettle = { onProfile(p.copy(weightKg = it)) }) // saved on release, not per tick
+    Ruler(p.weightKg, 30..200, p.units, { kg = it }, onSettle = { onProfile(p.copy(weightKg = it)) }) // saved on release, not per tick
     Picks(Activity.entries, p.activity, { it.label }) { onProfile(p.copy(activity = it)) }
     Picks(Climate.entries, p.climate, { it.label }) { onProfile(p.copy(climate = it)) }
     Text("Your buddy", style = MaterialTheme.typography.bodyMedium)

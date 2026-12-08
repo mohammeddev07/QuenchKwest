@@ -49,7 +49,7 @@ class Reminder : BroadcastReceiver() {
             val today = store.today()
             val (title, text) = nudge(p, today.sumOf { it.effectiveMl }, currentStreak(store.logs().keys))
             // One-tap log: water, sized like today's last glass of it.
-            val ml = today.lastOrNull { it.drink == Drink.Water }?.ml ?: 250
+            val ml = nudgeAmount(p, today)
             val log = PendingIntent.getBroadcast(c, 1, Intent(c, Reminder::class.java).setAction(DRINK).putExtra("ml", ml),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             notify(c, base(c, p).setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
@@ -76,6 +76,9 @@ class Reminder : BroadcastReceiver() {
         }
     }
 }
+
+/** The reminder's one-tap size: today's last glass of water, else the unit's everyday size. */
+fun nudgeAmount(p: Profile, today: List<Entry>) = today.lastOrNull { it.drink == Drink.Water }?.ml ?: p.units.presets[1]
 
 /**
  * What the nudge says, picked from where the day stands (streak at risk, nothing yet, nearly done, behind, bedtime),

@@ -141,4 +141,30 @@ class ModelTest {
         assertEquals(1, decode("90000,Water,250;-1,Water,250;3600,Water,-5;3600,Water,0;3600,Water,250").size)
         assertEquals("28800,Water,250", logOf(mapOf("90000,Water,250" to 5L, "-1,Water,250" to 5L, "28800,Water,250" to 5L)))
     }
+
+    @Test fun twinsFromOneSecondBothSurvive() { // logged before drinks had to be distinct
+        val twice = "3600,Water,250;3600,Water,250"
+        assertEquals("3600,Water,250;3601,Water,250", encode(decode(twice)))
+        assertEquals("3600,Water,250;3601,Water,250", logOf(marksOf(twice)))
+    }
+
+    @Test fun tiedMarksAreSentByTheSideThatWins() {
+        val k = "3600,Water,250"
+        assertEquals(mapOf(k to -5L), newer(mapOf(k to -5L), mapOf(k to 5L)))
+        assertEquals(emptyMap<String, Long>(), newer(mapOf(k to 5L), mapOf(k to -5L)))
+        assertEquals(emptyMap<String, Long>(), newer(mapOf(k to 5L), mapOf(k to 5L)))
+    }
+
+    @Test fun reminderButtonSize() {
+        assertEquals(237, nudgeAmount(Profile(units = Units.FlOz), emptyList())) // a real 8 fl oz
+        assertEquals(250, nudgeAmount(Profile(), emptyList()))
+        assertEquals(500, nudgeAmount(Profile(), listOf(Entry(LocalTime.of(8, 0), Drink.Water, 500), Entry(LocalTime.NOON, Drink.Tea, 200))))
+    }
+
+    @Test fun weightRulerMarks() {
+        assertEquals(listOf(30, 31, 32, 33), Units.Ml.rulerMarks(28f, 33.4f, 30..200).map { it.second })
+        val lb = Units.FlOz.rulerMarks(63f, 68f, 30..200) // positions stay in kg, numbers are pounds
+        assertEquals(listOf(140, 142, 144, 146, 148), lb.map { it.second })
+        assertEquals(63.50f, lb.first().first, .01f)
+    }
 }

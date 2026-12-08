@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.Color
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 enum class Vessel { Glass, Mug, Bottle }
@@ -56,6 +58,17 @@ enum class Units(val label: String) {
         return if (slot >= 0) presets[slot] else if (ml in presets) ml else snap(ml.toFloat())
     }
     fun weight(kg: Int) = if (this == Ml) "$kg kg" else "${(kg * 2.20462).roundToInt()} lb"
+    /**
+     * Weight ruler ticks between two points: where each sits (in kg, which the ruler moves in) and the number it
+     * stands for in the shown unit. Every kg, or every 2 lb.
+     */
+    fun rulerMarks(fromKg: Float, toKg: Float, range: IntRange): List<Pair<Float, Int>> {
+        val perKg = if (this == Ml) 1f else 2.20462f
+        val step = if (this == Ml) 1 else 2
+        val first = ceil(maxOf(fromKg, range.first.toFloat()) * perKg / step).toInt()
+        val last = floor(minOf(toKg, range.last.toFloat()) * perKg / step).toInt()
+        return (first..last).map { it * step / perKg to it * step }
+    }
     /** The pour gesture's stops: 25 ml or 1 fl oz. */
     fun snap(ml: Float) = if (this == Ml) ((ml / 25).roundToInt() * 25).coerceIn(50, 1000)
         else toMl((ml / ML_PER_FLOZ).roundToInt().coerceIn(2, 34))
@@ -118,7 +131,7 @@ fun replaceEntry(entries: List<Entry>, old: Entry?, new: Entry?): List<Entry> {
 typealias Marks = Map<String, Long>
 
 /** A plain log (old format) as marks that anything newer beats. */
-fun marksOf(log: String): Marks = log.split(";").filter { it.isNotEmpty() }.associateWith { 1L }
+fun marksOf(log: String): Marks = encode(decode(log)).split(";").filter { it.isNotEmpty() }.associateWith { 1L }
 
 /** What changed from [before] to [after], stamped [at], or just past the mark in [old] if that device's clock ran ahead. */
 fun diffMarks(before: String, after: String, at: Long, old: Marks = emptyMap()): Marks {
@@ -135,8 +148,8 @@ fun mergeMarks(a: Marks, b: Marks): Marks = a.toMutableMap().apply {
     }
 }
 
-/** The marks in [a] that [b] lacks or has an older version of. */
-fun newer(a: Marks, b: Marks): Marks = a.filter { (k, v) -> abs(v) > abs(b[k] ?: 0) }
+/** The marks in [a] that would change [b] if merged into it: ones it lacks, or where [a]'s wins. */
+fun newer(a: Marks, b: Marks): Marks = mergeMarks(b, a).filter { (k, v) -> v != b[k] }
 
 /** The day's log: every drink whose newest mark is an add, in time order. Unreadable keys are skipped. */
 fun logOf(m: Marks) = encode(decode(m.filterValues { it > 0 }.keys.sorted().joinToString(";")).sortedBy { it.at })
@@ -149,13 +162,20 @@ fun decodeMarks(s: String): Marks = s.split("|").mapNotNull { part ->
 }.toMap()
 
 fun encode(entries: List<Entry>) = entries.joinToString(";") { "${it.at.toSecondOfDay()},${it.drink.name},${it.ml}" }
-fun decode(s: String): List<Entry> = s.split(";").mapNotNull { part ->
+private fun parse(s: String): List<Entry> = s.split(";").mapNotNull { part ->
     val p = part.split(",")
     if (p.size != 3) return@mapNotNull null
     val drink = Drink.entries.firstOrNull { it.name == p[1] } ?: return@mapNotNull null
     val at = p[0].toLongOrNull()?.takeIf { it in 0..86399 } ?: return@mapNotNull null
     val ml = p[2].toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
     Entry(LocalTime.ofSecondOfDay(at), drink, ml)
+}
+
+/** Reads a log. Old logs can hold twins (two taps in one second); they're nudged apart so both keep counting. */
+fun decode(s: String): List<Entry> {
+    val all = parse(s)
+    return if (all.distinctBy { Triple(it.at, it.drink, it.ml) }.size == all.size) all
+        else all.fold(emptyList()) { seen, e -> replaceEntry(seen, null, e) }
 }
 
 /** SharedPreferences: one profile, today's entries (dropped when the date changes). */
@@ -202,6 +222,11 @@ class Store(context: Context) {
         get() = p.getBoolean("health", false)
         set(v) { p.edit().putBoolean("health", v).apply() }
 
+    /** Health Connect missed a change (permission off, or a write failed): resend everything next time. */
+    var healthBehind: Boolean
+        get() = p.getBoolean("health_behind", false)
+        set(v) { p.edit().putBoolean("health_behind", v).apply() }
+
     // Each day's log lives under "log_<date>", with the goal that applied that day under "goal_<date>".
     fun day(d: LocalDate): List<Entry> { migrate(); return decode(p.getString("log_$d", "")!!) }
     fun today() = day(LocalDate.now())
@@ -231,13 +256,15 @@ class Store(context: Context) {
     fun applyDay(d: LocalDate, marks: Marks, goal: Int, at: Long) = write(d, logOf(marks), goal, marks, at)
 
     private fun write(d: LocalDate, log: String, goal: Int, marks: Marks, at: Long) {
+        val drinksChanged = log != p.getString("log_$d", "")
         p.edit().apply {
             if (log.isEmpty()) remove("log_$d").remove("goal_$d") else putString("log_$d", log).putInt("goal_$d", goal)
             putString("marks_$d", encodeMarks(marks))
             putLong("at_$d", at)
         }.apply()
         if (d == LocalDate.now()) Widget.refresh(app)
-        if (health && Health.granted(app)) Health.mirror(app, d)
+        // A goal change leaves the drinks alone. Without the permission, remember there's something to catch up.
+        if (health && drinksChanged) if (Health.granted(app)) Health.mirror(app, d) else healthBehind = true
     }
 
     fun marks(d: LocalDate): Marks = mergeMarks(marksOf(p.getString("log_$d", "")!!), decodeMarks(p.getString("marks_$d", "")!!))

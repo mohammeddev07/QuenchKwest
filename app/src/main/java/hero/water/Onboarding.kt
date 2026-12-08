@@ -317,7 +317,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.WeightPage(kg: Int, l
         Spacer(Modifier.height(20.dp))
         Segmented(listOf("kg", "lb"), if (lb) 1 else 0, Modifier.enter(3)) { setLb(it == 1) }
         Spacer(Modifier.height(36.dp))
-        Ruler(kg, 30..200, set, Modifier.enter(4))
+        Ruler(kg, 30..200, if (lb) Units.FlOz else Units.Ml, set, Modifier.enter(4))
     }
     Bottom("Continue", onClick = next)
 }
@@ -341,7 +341,7 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
 
 /** Direct-manipulation ruler: drag to move, release snaps to the nearest whole unit with a spring. */
 @Composable
-fun Ruler(value: Int, range: IntRange, onChange: (Int) -> Unit, modifier: Modifier = Modifier, onSettle: (Int) -> Unit = {}) {
+fun Ruler(value: Int, range: IntRange, units: Units, onChange: (Int) -> Unit, modifier: Modifier = Modifier, onSettle: (Int) -> Unit = {}) {
     // The gesture block below lives as long as the ruler, so it must read the callbacks of the latest composition.
     val change by rememberUpdatedState(onChange)
     val settle by rememberUpdatedState(onSettle)
@@ -353,7 +353,7 @@ fun Ruler(value: Int, range: IntRange, onChange: (Int) -> Unit, modifier: Modifi
     var last by remember { mutableIntStateOf(value) }
     val spacing = 12.dp
     Canvas(modifier.fillMaxWidth().height(90.dp)
-        .semantics { contentDescription = "Weight ruler, $value" }
+        .semantics { contentDescription = "Weight ruler, ${units.weight(value)}" }
         .pointerInput(Unit) {
             detectHorizontalDragGestures(onDragCancel = { settle(last) }, onDragEnd = {
                 settle(last)
@@ -367,16 +367,14 @@ fun Ruler(value: Int, range: IntRange, onChange: (Int) -> Unit, modifier: Modifi
             }
         }) {
         val sp = spacing.toPx(); val cx = size.width / 2
-        val first = (pos.value - cx / sp).toInt() - 1
-        val lastTick = (pos.value + cx / sp).toInt() + 1
-        for (i in first..lastTick) {
-            if (i !in range) continue
-            val x = cx + (i - pos.value) * sp
+        val (major, mid) = if (units == Units.Ml) 10 to 5 else 20 to 10
+        for ((kg, mark) in units.rulerMarks(pos.value - cx / sp - 1, pos.value + cx / sp + 1, range)) {
+            val x = cx + (kg - pos.value) * sp
             val fade = 1f - (kotlin.math.abs(x - cx) / cx).coerceIn(0f, 1f) * .85f
-            val h = when { i % 10 == 0 -> 40.dp.toPx(); i % 5 == 0 -> 28.dp.toPx(); else -> 16.dp.toPx() }
+            val h = when { mark % major == 0 -> 40.dp.toPx(); mark % mid == 0 -> 28.dp.toPx(); else -> 16.dp.toPx() }
             drawLine(Muted.copy(alpha = .6f * fade), Offset(x, 0f), Offset(x, h), 2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
-            if (i % 10 == 0) {
-                val t = measurer.measure("$i", MaterialTheme_label)
+            if (mark % major == 0) {
+                val t = measurer.measure("$mark", MaterialTheme_label)
                 drawText(t, color = Muted.copy(alpha = fade), topLeft = Offset(x - t.size.width / 2, 48.dp.toPx()))
             }
         }
