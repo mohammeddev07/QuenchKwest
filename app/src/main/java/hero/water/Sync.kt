@@ -84,9 +84,7 @@ object Sync {
                 remoteAt == null -> pushProfile()
                 mergeNow || remoteAt > store.profileStamp() -> {
                     val p = profileOf(snap) ?: return@addSnapshotListener
-                    val remindersChanged = p.reminders != store.profile().reminders
                     store.save(p, at = remoteAt, push = false)
-                    if (remindersChanged) Reminder.schedule(app, p.reminders)
                     version.intValue++
                 }
                 remoteAt < store.profileStamp() -> pushProfile()
