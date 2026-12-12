@@ -20,11 +20,6 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/**
- * Write-only copy of the drink log in Health Connect (Android 14+), in counted (hydration-adjusted) ml so totals match.
- * One thread, one call at a time: a "replace this day" can never interleave with another and duplicate drinks.
- * A failed write is logged and made up for by [catchUp]; logging a drink never waits on this.
- */
 object Health {
     const val PERMISSION = "android.permission.health.WRITE_HYDRATION"
     val supported get() = Build.VERSION.SDK_INT >= 34
@@ -32,25 +27,21 @@ object Health {
 
     fun granted(c: Context) = supported && c.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
 
-    /** Replaces what Health Connect holds from this app for one day with the day's log as it is when the job runs. */
     fun mirror(c: Context, d: LocalDate) = job(c) { app, hc ->
         val zone = ZoneId.systemDefault()
         replace(hc, d.atStartOfDay(zone).toInstant(), d.plusDays(1).atStartOfDay(zone).toInstant(), mapOf(d to Store(app).day(d)))
     }
 
-    /** The whole history, for when sharing is switched on. */
     fun mirrorAll(c: Context) = job(c) { app, hc ->
-        Store(app).healthBehind = false // a failure below sets it again
+        Store(app).healthBehind = false
         replace(hc, Instant.EPOCH, Instant.now().plusSeconds(86_400), Store(app).logs())
     }
 
-    /** On app start: resends everything if sharing is on and something was missed. */
     fun catchUp(c: Context) {
         val store = Store(c)
         if (store.health && store.healthBehind && granted(c)) mirrorAll(c)
     }
 
-    /** Runs [block] once everything queued so far has finished, e.g. to let a broadcast receiver go. */
     fun after(block: () -> Unit) = queue.execute(block)
 
     private fun job(c: Context, block: (Context, HealthConnectManager) -> Unit) {
@@ -69,15 +60,13 @@ object Health {
         val records = days.flatMap { (d, entries) ->
             entries.mapNotNull { e ->
                 val at = d.atTime(e.at).atZone(ZoneId.systemDefault()).toInstant()
-                if (at > now) null // one future time (after a time-zone change) would fail the whole batch
-                // The id makes a resend replace the record, so a write that lands late can't leave a second copy.
+                if (at > now) null
                 else HydrationRecord.Builder(Metadata.Builder().setClientRecordId("$d/${e.at.toSecondOfDay()},${e.drink.name},${e.ml}").build(), at, at.plusMillis(1), Volume.fromLiters(e.effectiveMl / 1000.0)).build()
             }
         }
         records.chunked(500).forEach { chunk -> await { run, done -> hc.insertRecords(chunk, run, done) } }
     }
 
-    // T is left nullable on purpose: a successful delete answers onResult(null).
     @RequiresApi(34)
     internal fun <T> await(call: (Executor, OutcomeReceiver<T, HealthConnectException>) -> Unit) {
         val latch = CountDownLatch(1)

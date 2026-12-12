@@ -12,24 +12,21 @@ import androidx.compose.ui.graphics.toArgb
 import java.time.LocalTime
 import kotlin.random.Random
 
-/** Every ~2 h while awake and under goal, post a nudge. Inexact alarms: no exact-alarm permission needed. */
 class Reminder : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val store = Store(c)
         val p = store.profile()
         when (i.action) {
-            // Alarms are wiped on reboot; put ours back.
             Intent.ACTION_BOOT_COMPLETED -> if (store.onboarded) schedule(c, p.reminders)
             DRINK -> {
                 logFromNotification(c, store, p, i)
-                val pending = goAsync() // keeps the process alive until Health Connect has the drink
+                val pending = goAsync()
                 Health.after { pending.finish() }
             }
             else -> if (p.reminders && awake(p) && store.today().sumOf { it.effectiveMl } < p.goalMl) post(c)
         }
     }
 
-    /** The notification's "+ 250 ml" / "+ 8 fl oz" button: log it without opening the app, then say thanks in place of the nudge. */
     private fun logFromNotification(c: Context, store: Store, p: Profile, i: Intent) {
         val ml = i.getIntExtra("ml", 250)
         val today = store.addNow(Drink.Water, ml, p.goalMl)
@@ -42,13 +39,11 @@ class Reminder : BroadcastReceiver() {
     companion object {
         private const val DRINK = "hero.water.DRINK"
 
-        /** The nudge itself, no checks: the alarm calls it after its checks, Settings calls it to preview. */
         fun post(c: Context) {
             val store = Store(c)
             val p = store.profile()
             val today = store.today()
             val (title, text) = nudge(p, today.sumOf { it.effectiveMl }, currentStreak(store.logs().keys))
-            // One-tap log: water, sized like today's last glass of it.
             val ml = nudgeAmount(p, today)
             val log = PendingIntent.getBroadcast(c, 1, Intent(c, Reminder::class.java).setAction(DRINK).putExtra("ml", ml),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -57,9 +52,9 @@ class Reminder : BroadcastReceiver() {
         }
 
         private fun base(c: Context, p: Profile): Notification.Builder = Notification.Builder(c, "nudge")
-            .setSmallIcon(R.drawable.ic_notif_droplet).setColor(p.buddy.accent.toArgb()) // accent tints the icon in the shade
+            .setSmallIcon(R.drawable.ic_notif_droplet).setColor(p.buddy.accent.toArgb())
             .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-            .setAutoCancel(true).setOnlyAlertOnce(true) // the "Logged" update replaces the nudge silently
+            .setAutoCancel(true).setOnlyAlertOnce(true)
 
         private fun notify(c: Context, b: Notification.Builder) {
             val nm = c.getSystemService(NotificationManager::class.java)
@@ -77,13 +72,8 @@ class Reminder : BroadcastReceiver() {
     }
 }
 
-/** The reminder's one-tap size: today's last glass of water, else the unit's everyday size. */
 fun nudgeAmount(p: Profile, today: List<Entry>) = today.lastOrNull { it.drink == Drink.Water }?.ml ?: p.units.usual
 
-/**
- * What the nudge says, picked from where the day stands (streak at risk, nothing yet, nearly done, behind, bedtime),
- * with a couple of variants each so it doesn't read like a robot. Pure, so it's unit-tested.
- */
 fun nudge(p: Profile, drank: Int, streak: Int, now: LocalTime = LocalTime.now(), rnd: Random = Random.Default): Pair<String, String> {
     val cat = p.buddy.cat
     val cup = if (p.buddy.vessel == Vessel.Round) "glass" else p.buddy.vessel.name.lowercase()
@@ -92,9 +82,9 @@ fun nudge(p: Profile, drank: Int, streak: Int, now: LocalTime = LocalTime.now(),
     val window = Math.floorMod(p.sleep.toSecondOfDay() - p.wake.toSecondOfDay(), 86400).takeIf { it > 0 } ?: 86400
     val elapsed = Math.floorMod(now.toSecondOfDay() - p.wake.toSecondOfDay(), 86400).coerceAtMost(window)
     val toBed = window - elapsed
-    val behind = (p.goalMl.toLong() * elapsed / window).toInt() - drank // vs. an even pace through the waking day
+    val behind = (p.goalMl.toLong() * elapsed / window).toInt() - drank
     return when {
-        left == 0 -> listOf( // only via Settings' test button: real nudges stop at the goal
+        left == 0 -> listOf(
             "Goal done. Bonus round? 🏆" to "$cat is purring. Extra sips are always welcome.",
             "You already won today 🎉" to "${ml(drank)} and counting. $cat is impressed.",
         )

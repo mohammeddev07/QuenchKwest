@@ -18,3 +18,4 @@ captures/
 __pycache__/
 .superpowers/
 docs/
+.vscode/

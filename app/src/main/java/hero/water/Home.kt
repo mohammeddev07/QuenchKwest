@@ -113,7 +113,6 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/** Today's drinks as stacked layers in log order; back-to-back drinks of one kind merge into one layer. */
 fun layersOf(entries: List<Entry>, goal: Int): List<Pair<Drink, Float>> {
     val out = mutableListOf<Pair<Drink, Float>>()
     for (e in entries) {
@@ -130,12 +129,13 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     var day by remember { mutableStateOf(LocalDate.now()) }
     var entries by remember { mutableStateOf(store.today()) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
-    // The app can sit open past midnight: roll over to a fresh day instead of writing into the old one.
-    LifecycleResumeEffect(Unit) { entries = store.today(); onPauseOrDispose {} } // picks up drinks logged from a notification
+    val appCtx = LocalContext.current.applicationContext
+    val update by produceState<Update?>(null) { value = checkForUpdate(appCtx) }
+    LifecycleResumeEffect(Unit) { entries = store.today(); onPauseOrDispose {} }
     val synced = Sync.version.intValue
-    LaunchedEffect(synced) { if (synced > 0) entries = store.today() } // drinks logged on another device
+    LaunchedEffect(synced) { if (synced > 0) entries = store.today() }
     LaunchedEffect(Unit) { while (true) { delay(30_000); if (LocalDate.now() != day) { day = LocalDate.now(); entries = store.today() } } }
-    var rev by remember { mutableIntStateOf(0) } // bumped when History changes a day
+    var rev by remember { mutableIntStateOf(0) }
     val history = remember(entries, rev, p.goalMl) { store.history() }
     val streak = currentStreak(history.keys)
     var drink by remember { mutableStateOf(store.last.first) }
@@ -143,16 +143,15 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     var sheet by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var slosh by remember { mutableIntStateOf(0) }
-    var catAnim by remember { mutableStateOf<CatAnim?>(null) } // one-shot override; null = idle/sleep by time of day
+    var catAnim by remember { mutableStateOf<CatAnim?>(null) }
     var burst by remember { mutableIntStateOf(0) }
-    var editing by remember { mutableStateOf<Pair<LocalDate, Entry>?>(null) } // with the day the drink is on
+    var editing by remember { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
     val total = entries.sumOf { it.effectiveMl }
     val progress = total / p.goalMl.toFloat()
-    // Re-reads today, keeping the ids of rows already on screen so only real changes animate.
     fun reload() {
         val shown = entries.toMutableList()
         day = LocalDate.now()
@@ -170,7 +169,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
         val e = Entry(LocalTime.now().withNano(0), d, ml)
         val before = store.today()
         val wasDone = before.sumOf { it.effectiveMl }
-        val added = change(on, null, e).first { it.id == e.id } // may be a second later than e
+        val added = change(on, null, e).first { it.id == e.id }
         store.last = d to ml
         slosh++; catAnim = CatAnim.Jump
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -187,15 +186,15 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
         scope.launch {
             snack.currentSnackbarData?.dismiss()
             if (snack.showSnackbar("Removed ${p.units.format(e.ml)} ${e.drink.label.lowercase()}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                change(on, null, e) // put back just this one
+                change(on, null, e)
         }
     }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 168.dp)) {
             item { Header(streak, entries.isNotEmpty(), { settings = true }) { showHistory = true } }
+            update?.let { u -> item { UpdateBanner(u, Modifier.padding(horizontal = 20.dp)) } }
             item {
-                // Hero: the vessel is the progress meter; the cat roams around it and reacts to every log.
                 Box(Modifier.fillMaxWidth().height(400.dp), contentAlignment = Alignment.BottomCenter) {
                     VesselArt(p.buddy, progress, Modifier.padding(bottom = 8.dp).sizeIn(maxWidth = 220.dp, maxHeight = 320.dp).semantics {
                         contentDescription = "${p.buddy.title}, ${(progress * 100).roundToInt()} percent full"
@@ -217,7 +216,6 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
             }
         }
 
-        // Floating quick-add dock: one tap logs the current drink and amount; the drink button opens the sheet to change either.
         Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), color = Color.White, shape = RoundedCornerShape(32.dp, 32.dp, 0.dp, 0.dp), shadowElevation = 12.dp) {
             Column(Modifier.navigationBarsPadding().padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -257,12 +255,10 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
 private fun Header(streak: Int, loggedToday: Boolean, openSettings: () -> Unit, openHistory: () -> Unit) {
     val hour = LocalTime.now().hour
     val hello = when { hour < 5 -> "Up late"; hour < 12 -> "Good morning"; hour < 18 -> "Good afternoon"; else -> "Good evening" }
-    // Date and buttons share the top line so the greeting below gets the full width.
     Column(Modifier.statusBarsPadding().padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d")).uppercase(), style = MaterialTheme.typography.labelMedium.copy(color = Muted),
             modifier = Modifier.weight(1f))
-        // Streak chip: grey until today's first log, then it lights up and bounces.
         val bump = remember { Animatable(1f) }
         LaunchedEffect(streak, loggedToday) { if (loggedToday) { bump.snapTo(1.25f); bump.animateTo(1f, spring(.35f, Spring.StiffnessMediumLow)) } }
         val (src, s) = rememberSquish()
@@ -276,7 +272,7 @@ private fun Header(streak: Int, loggedToday: Boolean, openSettings: () -> Unit, 
             }
         }
         IconButton("History", openHistory) { CalendarGlyph() }
-        var spins by remember { mutableIntStateOf(0) } // a quarter-turn per tap, as the sheet opens
+        var spins by remember { mutableIntStateOf(0) }
         val turn by animateFloatAsState(spins * 90f, spring(.6f, Spring.StiffnessLow), label = "gear")
         IconButton("Settings", { spins++; openSettings() }) { Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = turn }) { GearGlyph() } }
     }
@@ -284,7 +280,6 @@ private fun Header(streak: Int, loggedToday: Boolean, openSettings: () -> Unit, 
     }
 }
 
-/** Gear in the calendar glyph's style: 2 dp ink outline, rounded joins, 8 teeth, hollow hub. */
 @Composable
 private fun GearGlyph() = androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
     val sw = 2.dp.toPx()
@@ -307,7 +302,6 @@ private fun GearGlyph() = androidx.compose.foundation.Canvas(Modifier.fillMaxSiz
     drawCircle(Ink, outer * .3f, c, style = stroke)
 }
 
-/** Optional Google sign-in; once signed in, [Sync] keeps the profile and history in step across devices. */
 @Composable
 private fun SyncCard() {
     val activity = LocalActivity.current ?: return
@@ -327,7 +321,7 @@ private fun SyncCard() {
                     scope.launch {
                         try { Sync.signIn(activity); user = Sync.user }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (_: androidx.credentials.exceptions.GetCredentialCancellationException) {} // they backed out
+                        catch (_: androidx.credentials.exceptions.GetCredentialCancellationException) {}
                         catch (_: androidx.credentials.exceptions.NoCredentialException) { error = "No Google account on this phone. Add one in system Settings → Accounts." }
                         catch (e: Exception) { error = "Couldn't sign in. ${e.message ?: "Check your connection and try again."}" }
                         busy = false
@@ -350,12 +344,11 @@ private fun SyncCard() {
     }
 }
 
-private val avatars = HashMap<String, ImageBitmap>() // one download per app run
+private val avatars = HashMap<String, ImageBitmap>()
 
-/** The Google account photo in a circle; the name's initial on a tint until it loads, or if there isn't one. */
 @Composable
 private fun Avatar(u: com.google.firebase.auth.FirebaseUser) {
-    val url = u.photoUrl?.toString()?.replace("=s96-c", "=s192-c") // Google serves 96 px by default; ask for sharper
+    val url = u.photoUrl?.toString()?.replace("=s96-c", "=s192-c")
     val photo by produceState(url?.let(avatars::get), url) {
         if (value == null && url != null) value = withContext(Dispatchers.IO) {
             runCatching { java.net.URL(url).openStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap() }.getOrNull()
@@ -368,10 +361,6 @@ private fun Avatar(u: com.google.firebase.auth.FirebaseUser) {
     }
 }
 
-/** Wake-up, bedtime and reminders. Every change saves immediately. */
-/**
- * Every panel in the app. It stops short of the status bar: run under it, its rounded corners showed grey slivers.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HeroSheet(onDismiss: () -> Unit, state: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), content: @Composable ColumnScope.() -> Unit) {
@@ -385,7 +374,7 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
     val nm = remember { ctx.getSystemService(NotificationManager::class.java) }
     var allowed by remember { mutableStateOf(nm.areNotificationsEnabled()) }
     var denied by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(Unit) { allowed = nm.areNotificationsEnabled(); onPauseOrDispose {} } // back from system settings
+    LifecycleResumeEffect(Unit) { allowed = nm.areNotificationsEnabled(); onPauseOrDispose {} }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         allowed = ok; denied = !ok
         if (ok) onProfile(p.copy(reminders = true))
@@ -412,12 +401,10 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
                         Text("Every 2 hours while you're awake, until you hit your goal.", style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.width(12.dp))
-                    // The card handles the tap, so the switch is display-only (null onCheckedChange).
                     Switch(p.reminders && allowed, null, colors = SwitchDefaults.colors(uncheckedThumbColor = Muted, uncheckedBorderColor = Muted, uncheckedTrackColor = Color.White))
                 }
             }
             if (allowed) TextButton({ Reminder.post(ctx) }) { Text("Send a test reminder", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary)) }
-            // Denied twice, Android stops showing the prompt: send people to the system page instead.
             if (!allowed && (p.reminders || denied)) TextButton({
                 ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
             }) { Text("Notifications are off for QuenchKwest. Turn them on in system settings ›", style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B))) }
@@ -440,14 +427,13 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
     }
 }
 
-/** The Health Connect switch: off until asked for, and shown off if the permission was taken away. */
 @Composable
 private fun HealthCard(store: Store) {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(store.health && Health.granted(ctx)) }
     var denied by remember { mutableStateOf(false) }
     fun share() { store.health = true; on = true; denied = false; Health.mirrorAll(ctx) }
-    LifecycleResumeEffect(Unit) { on = store.health && Health.granted(ctx); onPauseOrDispose {} } // back from system settings
+    LifecycleResumeEffect(Unit) { on = store.health && Health.granted(ctx); onPauseOrDispose {} }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) share() else denied = true }
     Text("Health Connect", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
     OptionCard(false, { if (on) { store.health = false; on = false } else ask.launch(Health.PERMISSION) }, Modifier.fillMaxWidth()) {
@@ -522,12 +508,11 @@ private fun LogRow(e: Entry, units: Units, modifier: Modifier, onEdit: () -> Uni
 fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, onDismiss: () -> Unit, onDelete: (() -> Unit)?, onSave: (Drink, Int, LocalTime?) -> Unit) {
     var d by remember { mutableStateOf(current) }
     var ml by remember { mutableIntStateOf(amount) }
-    var time by remember { mutableStateOf(at) } // null = "log it now": no time row
+    var time by remember { mutableStateOf(at) }
     var pickTime by remember { mutableStateOf(false) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    var closing by remember { mutableStateOf(false) } // a second tap mid-slide must not log twice
-    // invokeOnCompletion also runs if the slide is cut short, so the tap is never lost.
+    var closing by remember { mutableStateOf(false) }
     fun close(then: () -> Unit) { if (!closing) { closing = true; scope.launch { sheet.hide() }.invokeOnCompletion { then() } } }
     HeroSheet(onDismiss, sheet) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).animateContentSize()) {
@@ -549,7 +534,6 @@ fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, onDism
                     }
                 }
             }
-            // Pour: drag the glass up or down and the liquid follows your finger, snapping to the unit's stops.
             var raw by remember { mutableFloatStateOf(ml.toFloat()) }
             var slosh by remember { mutableIntStateOf(0) }
             var glassH by remember { mutableIntStateOf(1) }
@@ -560,7 +544,6 @@ fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, onDism
                 if (snapped != ml) { ml = snapped; haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
             }
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The glass's liquid spans 80% of its height (liquidTop .1 to liquidBottom .9), so a drag maps 1:1 to the surface.
                 VesselArt(Buddy.Water, ml / 1000f, Modifier.height(230.dp).onSizeChanged { glassH = it.height }
                     .draggable(rememberDraggableState { dy -> pour(raw - dy / (glassH * .8f) * 1000f) }, Orientation.Vertical, onDragStopped = { slosh++ })
                     .semantics {
