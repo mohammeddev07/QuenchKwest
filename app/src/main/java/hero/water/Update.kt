@@ -22,6 +22,9 @@ import java.net.URL
 data class Update(val version: String, val apkUrl: String)
 
 private const val LATEST = "https://api.github.com/repos/mohammeddev07/QuenchKwest/releases/latest"
+private const val DOWNLOADS = "https://github.com/mohammeddev07/QuenchKwest/releases/download/"
+
+fun isOurRelease(url: String) = url.startsWith(DOWNLOADS) && ".." !in url
 
 fun isNewer(candidate: String, installed: String): Boolean {
     val a = candidate.split('.').map { it.toIntOrNull() ?: 0 }
@@ -40,7 +43,7 @@ suspend fun checkForUpdate(ctx: Context): Update? = withContext(Dispatchers.IO) 
         val release = JSONObject(c.getInputStream().bufferedReader().use { it.readText() })
         val version = release.getString("tag_name").removePrefix("v")
         val assets = release.getJSONArray("assets")
-        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.getString("name").endsWith(".apk") }
+        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.getString("name").endsWith(".apk") && isOurRelease(it.getString("browser_download_url")) }
         if (apk != null && isNewer(version, installed)) Update(version, apk.getString("browser_download_url")) else null
     }.getOrNull()
 }
