@@ -27,10 +27,10 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ env.BASE_VERSION }}.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+
+      - run: echo "VERSION=$BASE_VERSION.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
