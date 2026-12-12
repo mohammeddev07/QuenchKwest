@@ -11,15 +11,27 @@ android {
         applicationId = "hero.water"
         minSdk = 33 // Pixel 11 Pro ships 17; 33 keeps the runtime notification permission path simple
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        // CI passes -PversionCode / -PversionName (the release tag); local builds stay 1 / 1.0.
+        versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
+        versionName = findProperty("versionName") as String? ?: "1.0"
+    }
+    // Updates only install over an app signed with the same key, so CI signs with a fixed keystore (env vars set by the workflow).
+    signingConfigs {
+        System.getenv("KEYSTORE_FILE")?.let { ks ->
+            create("release") {
+                storeFile = file(ks)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug") // local builds: debug key
         }
     }
     buildFeatures { compose = true }
