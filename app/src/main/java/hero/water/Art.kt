@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -42,7 +43,16 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,6 +71,10 @@ import kotlinx.coroutines.launch
 enum class CatAnim(val loop: Boolean, vararg val frames: Pair<Int, Long>) {
     Idle(true, R.drawable.cat_i0 to 2400, R.drawable.cat_i1 to 110, R.drawable.cat_i2 to 110, R.drawable.cat_i3 to 160,
         R.drawable.cat_i0 to 1600, R.drawable.cat_i2 to 120),
+    SlowBlink(false, R.drawable.cat_i1 to 150, R.drawable.cat_i2 to 230, R.drawable.cat_i3 to 560,
+        R.drawable.cat_i2 to 180, R.drawable.cat_i1 to 150, R.drawable.cat_i0 to 180),
+    Doze(false, R.drawable.cat_z8 to 300, R.drawable.cat_z9 to 450, R.drawable.cat_z10 to 680,
+        R.drawable.cat_z11 to 740, R.drawable.cat_z10 to 660, R.drawable.cat_z9 to 440, R.drawable.cat_z8 to 220),
     Run(true, R.drawable.cat_r0 to 70, R.drawable.cat_r1 to 70, R.drawable.cat_r2 to 70, R.drawable.cat_r3 to 70,
         R.drawable.cat_r4 to 70, R.drawable.cat_r5 to 70, R.drawable.cat_r6 to 70, R.drawable.cat_r7 to 70),
     Jump(false, R.drawable.cat_j0 to 80, R.drawable.cat_j1 to 90, R.drawable.cat_j2 to 120, R.drawable.cat_j3 to 90,
@@ -83,8 +97,41 @@ fun Cat(anim: CatAnim, modifier: Modifier = Modifier, playing: Boolean = true, r
         do { for ((f, ms) in anim.frames) { id = f; delay(ms) } } while (anim.loop)
         done()
     }
-    Image(frame(res, id), contentDescription = null, modifier = modifier.aspectRatio(89f / 99f), contentScale = ContentScale.Fit)
+    Image(
+        frame(res, id), contentDescription = null, modifier = modifier.aspectRatio(89f / 99f),
+        contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
+    )
 }
+
+private enum class CatAction { Pet, Dash }
+
+private fun Modifier.affection(progress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>) =
+    drawWithCache {
+        val heart = Path().apply {
+            moveTo(0f, 8f)
+            cubicTo(-18f, -4f, -6f, -13f, 0f, -6f)
+            cubicTo(6f, -13f, 18f, -4f, 0f, 8f)
+            close()
+        }
+        val unit = 1.dp.toPx()
+        onDrawWithContent {
+            drawContent()
+            val t = progress.value
+            if (t > 0f && t < 1f) {
+                for (i in 0..2) {
+                    val u = (t * 1.4f - i * .2f).coerceIn(0f, 1f)
+                    val opacity = sin(u * PI).toFloat()
+                    val radius = unit * (if (i == 1) 1.1f else .76f) * opacity
+                    if (radius <= 0f) continue
+                    translate(size.width * (.5f + (i - 1) * (.22f + u * .14f)), unit * (10 - 34 * u)) {
+                        scale(radius, radius, Offset.Zero) {
+                            drawPath(heart, Color(0xFFD63D62), alpha = opacity)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
 @Composable
 fun RoamingCat(override: CatAnim?, sleepy: Boolean, replayKey: Any?, onDone: () -> Unit, modifier: Modifier = Modifier, onTap: () -> Unit) {
@@ -93,9 +140,14 @@ fun RoamingCat(override: CatAnim?, sleepy: Boolean, replayKey: Any?, onDone: () 
     val x = remember { Animatable(1f) }
     var anim by remember { mutableStateOf(CatAnim.Idle) }
     var facingLeft by remember { mutableStateOf(true) }
-    LaunchedEffect(override, sleepy) {
-        if (override != null) return@LaunchedEffect
-        if (sleepy || calm) { anim = if (sleepy) CatAnim.Sleep else CatAnim.Idle; return@LaunchedEffect }
+    var action by remember { mutableStateOf<CatAction?>(null) }
+    val hearts = remember { Animatable(0f) }
+    LaunchedEffect(override, sleepy, action, calm) {
+        hearts.snapTo(0f)
+        if (override != null) {
+            action = null
+            return@LaunchedEffect
+        }
         suspend fun runTo(to: Float, msPerUnit: Int = 650) {
             if (abs(to - x.value) < .05f) return
             facingLeft = to < x.value; anim = CatAnim.Run
@@ -104,11 +156,37 @@ fun RoamingCat(override: CatAnim?, sleepy: Boolean, replayKey: Any?, onDone: () 
         }
         suspend fun toSide() { if (abs(x.value) < .8f) runTo(if (x.value < 0) -1f else 1f) }
         suspend fun jump() { anim = CatAnim.Jump; delay(jumpMs); anim = CatAnim.Idle }
+        if (action != null) {
+            x.snapTo(x.value.coerceIn(-1f, 1f))
+            if (calm) {
+                anim = CatAnim.Idle
+                hearts.snapTo(.5f)
+                delay(900)
+            } else if (action == CatAction.Pet) {
+                anim = CatAnim.SlowBlink
+                hearts.animateTo(1f, tween(CatAnim.SlowBlink.frames.sumOf { it.second }.toInt(), easing = LinearEasing))
+            } else {
+                runTo(if (x.value > 0f) -1f else 1f, 390)
+                jump()
+            }
+            action = null
+            return@LaunchedEffect
+        }
+        if (sleepy || calm) {
+            anim = if (sleepy) CatAnim.Sleep else CatAnim.Idle
+            return@LaunchedEffect
+        }
         anim = CatAnim.Idle
         toSide()
         while (true) {
             when (Random.nextInt(100)) {
-                in 0..34 -> { toSide(); delay(Random.nextLong(3_000, 8_000)) }
+                in 0..11 -> {
+                    toSide()
+                    anim = CatAnim.Doze
+                    delay(anim.frames.sumOf { it.second })
+                    anim = CatAnim.Idle
+                }
+                in 12..34 -> { toSide(); delay(Random.nextLong(3_000, 8_000)) }
                 in 35..59 -> runTo(if (x.value > 0) -1f else 1f)
                 in 60..69 -> jump()
                 in 70..79 -> coroutineScope {
@@ -126,17 +204,29 @@ fun RoamingCat(override: CatAnim?, sleepy: Boolean, replayKey: Any?, onDone: () 
         }
     }
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-        val catH = 150.dp
+        val catH = minOf(150.dp, maxHeight * .78f)
         val span = (maxWidth - catH * (89f / 99f)) / 2
         val shown = override ?: anim
         val hop = remember { Animatable(0f) }
         LaunchedEffect(shown == CatAnim.Jump, replayKey) { if (shown == CatAnim.Jump) { hop.snapTo(0f); hop.animateTo(1f, tween(jumpMs.toInt(), easing = LinearEasing)) } else hop.snapTo(0f) }
         val flip = facingLeft && (shown == CatAnim.Run || shown == CatAnim.Jump)
-        Cat(shown, Modifier.height(catH).offset(x = span * x.value).graphicsLayer {
+        Cat(shown, Modifier.height(catH).offset { IntOffset((span * x.value).roundToPx(), 0) }.graphicsLayer {
             scaleX = if (flip) -1f else 1f
             translationY = -4 * hop.value * (1 - hop.value) * 46.dp.toPx()
         }
-            .clickable(remember { MutableInteractionSource() }, null, onClick = onTap),
+            .affection(hearts)
+            .semantics {
+                contentDescription = "Your cat"
+                customActions = listOf(CustomAccessibilityAction("Play chase") { action = CatAction.Dash; true })
+            }
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onClickLabel = if (sleepy) "Wake up" else "Jump",
+                onClick = onTap,
+                onLongClickLabel = "Pet your cat",
+                onLongClick = { action = CatAction.Pet },
+                onDoubleClick = { action = CatAction.Dash },
+            ),
             replayKey = if (override != null) replayKey else null) { if (override != null) onDone() }
     }
 }

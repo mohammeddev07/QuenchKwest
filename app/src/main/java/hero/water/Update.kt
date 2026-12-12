@@ -1,16 +1,26 @@
 package hero.water
 
-import android.content.Context
+import android.content.ActivityNotFoundException
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import java.io.IOException
+import org.json.JSONException
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -36,28 +46,68 @@ fun isNewer(candidate: String, installed: String): Boolean {
     return false
 }
 
-suspend fun checkForUpdate(ctx: Context): Update? = withContext(Dispatchers.IO) {
-    runCatching {
-        val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: return@runCatching null
-        val c = URL(LATEST).openConnection().apply { connectTimeout = 10_000; readTimeout = 10_000 }
-        val release = JSONObject(c.getInputStream().bufferedReader().use { it.readText() })
-        val version = release.getString("tag_name").removePrefix("v")
-        val assets = release.getJSONArray("assets")
-        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.getString("name").endsWith(".apk") && isOurRelease(it.getString("browser_download_url")) }
-        if (apk != null && isNewer(version, installed)) Update(version, apk.getString("browser_download_url")) else null
-    }.getOrNull()
+sealed interface UpdateState {
+    data object Checking : UpdateState
+    data object Current : UpdateState
+    data object Unavailable : UpdateState
+    data class Available(val release: Update) : UpdateState
+}
+
+fun releaseState(release: JSONObject, installed: String): UpdateState {
+    val version = release.optString("tag_name").removePrefix("v")
+    if (!version.matches(Regex("""[0-9]+(\.[0-9]+)*"""))) return UpdateState.Unavailable
+    if (!isNewer(version, installed)) return UpdateState.Current
+    val assets = release.optJSONArray("assets") ?: return UpdateState.Unavailable
+    for (index in 0 until assets.length()) {
+        val asset = assets.optJSONObject(index) ?: continue
+        val url = asset.optString("browser_download_url")
+        if (asset.optString("name").endsWith(".apk") && isOurRelease(url))
+            return UpdateState.Available(Update(version, url))
+    }
+    return UpdateState.Unavailable
+}
+
+private suspend fun checkForUpdate() = withContext(Dispatchers.IO) {
+    try {
+        val connection = URL(LATEST).openConnection().apply { connectTimeout = 10_000; readTimeout = 10_000 }
+        val release = JSONObject(connection.getInputStream().bufferedReader().use { it.readText() })
+        releaseState(release, BuildConfig.VERSION_NAME)
+    } catch (_: IOException) {
+        UpdateState.Unavailable
+    } catch (_: JSONException) {
+        UpdateState.Unavailable
+    }
 }
 
 @Composable
-fun UpdateBanner(u: Update, modifier: Modifier = Modifier) {
+fun AppUpdates() {
     val ctx = LocalContext.current
-    OptionCard(true, { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.apkUrl))) }, modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Update available", style = MaterialTheme.typography.titleMedium)
-                Text("Version ${u.version} is ready. Tap to download and install.", style = MaterialTheme.typography.bodyMedium)
+    var attempt by remember { mutableIntStateOf(0) }
+    var state by remember { mutableStateOf<UpdateState>(UpdateState.Checking) }
+    var launchFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(attempt) { state = checkForUpdate() }
+    val result = state
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Text("QuenchKwest ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+        val status = when (result) {
+            UpdateState.Checking -> "Checking for updates…"
+            UpdateState.Current -> "You’re up to date."
+            UpdateState.Unavailable -> "Couldn’t check for updates. Try again later."
+            is UpdateState.Available -> "Version ${result.release.version} is available."
+        }
+        Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
+        if (result is UpdateState.Available) {
+            TextButton({
+                try {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, result.release.apkUrl.toUri()))
+                    launchFailed = false
+                } catch (_: ActivityNotFoundException) { launchFailed = true }
+            }) { Text("Download update", style = MaterialTheme.typography.labelLarge) }
+            if (launchFailed) Text("A browser is needed to open the download.", color = MaterialTheme.colorScheme.error)
+        } else if (result != UpdateState.Checking) {
+            TextButton({ state = UpdateState.Checking; attempt++ }) {
+                Text(if (result == UpdateState.Current) "Check again" else "Retry", style = MaterialTheme.typography.labelLarge)
             }
-            Text("›", style = MaterialTheme.typography.titleLarge.copy(color = Muted))
         }
     }
 }

@@ -53,6 +53,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.border
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.stateDescription
@@ -160,8 +163,6 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     var day by remember { mutableStateOf(LocalDate.now()) }
     var entries by remember { mutableStateOf(store.today()) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
-    val appCtx = LocalContext.current.applicationContext
-    val update by produceState<Update?>(null) { value = checkForUpdate(appCtx) }
     LifecycleResumeEffect(Unit) { day = LocalDate.now(); entries = store.today(); onPauseOrDispose {} }
     val synced = Sync.version.intValue
     LaunchedEffect(synced) { if (synced > 0) entries = store.today() }
@@ -247,7 +248,6 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
                 items(entries.reversed(), key = { it.id }) { e ->
                     LogRow(e, p.units, Modifier.animateItem(), onEdit = { editing = day to e }) { remove(day, e) }
                 }
-                update?.let { u -> item { UpdateBanner(u, Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) } }
             }
             LogFeedback(snack)
             Surface(Modifier.fillMaxWidth(), color = Color.White, shape = RoundedCornerShape(32.dp, 32.dp, 0.dp, 0.dp), shadowElevation = 12.dp) {
@@ -344,7 +344,7 @@ private fun SyncCard() {
     var user by remember { mutableStateOf(Sync.user) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = Color(0xFFF6EEE2)) {
+    Surface(Modifier.fillMaxWidth(), color = Color.White) {
         Column(Modifier.padding(20.dp)) {
             val u = user
             if (u == null) {
@@ -420,55 +420,162 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
     val nm = remember { ctx.getSystemService(NotificationManager::class.java) }
     var allowed by remember { mutableStateOf(nm.areNotificationsEnabled()) }
     var denied by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(Unit) { allowed = nm.areNotificationsEnabled(); onPauseOrDispose {} }
+    var channelEnabled by remember { mutableStateOf(Reminder.enabled(ctx)) }
+    LifecycleResumeEffect(Unit) {
+        allowed = nm.areNotificationsEnabled()
+        val available = Reminder.enabled(ctx)
+        if (available != channelEnabled && p.reminders) Reminder.refresh(ctx)
+        channelEnabled = available
+        onPauseOrDispose {}
+    }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        allowed = ok; denied = !ok
+        allowed = ok; denied = !ok; channelEnabled = Reminder.enabled(ctx)
         if (ok) onProfile(p.copy(reminders = true))
     }
+    fun openChannel() {
+        ctx.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, Reminder.channel(ctx)))
+    }
     HeroSheet(onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Settings", style = MaterialTheme.typography.headlineLarge)
-            Text("Profile", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            SyncCard()
-            Text("Your goal", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Settings", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+            TextButton(onDismiss) { Text("Done", style = MaterialTheme.typography.labelLarge) }
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 28.dp)) {
             GoalSettings(p, onProfile)
-            Text("Your buddy", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            Picks(Buddy.entries, p.buddy, { it.cat }) { onProfile(p.copy(buddy = it)) }
-            Text("Volume", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            Segmented(Units.entries.map { it.label }, p.units.ordinal) { onProfile(p.copy(units = Units.entries[it])) }
-            Text("Weight", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            Segmented(listOf("kg", "lb"), if (p.lb) 1 else 0) { onProfile(p.copy(lb = it == 1)) }
-            Text("Your day", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            ScheduleEditor(p, onProfile)
-            Text("Reminders", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            OptionCard(false, { if (p.reminders && allowed) onProfile(p.copy(reminders = false)) else ask.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Drink reminders", style = MaterialTheme.typography.titleMedium)
-                        Text("Every 2 hours while you're awake, until you hit your goal.", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(p.reminders && allowed, null, colors = SwitchDefaults.colors(uncheckedThumbColor = Muted, uncheckedBorderColor = Muted, uncheckedTrackColor = Color.White))
+            SettingsHeading("Your buddy")
+            BuddyPicker(p.buddy) { onProfile(p.copy(buddy = it)) }
+
+            Text("On Home, double-tap your cat to play or hold to pet.",
+                Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+
+            SettingsHeading("Units")
+            SettingsGroup {
+                UnitSetting("Volume", Units.entries.map { it.label }, p.units.ordinal) {
+                    onProfile(p.copy(units = Units.entries[it]))
+                }
+                SettingsDivider()
+                UnitSetting("Weight", listOf("kg", "lb"), if (p.lb) 1 else 0) {
+                    onProfile(p.copy(lb = it == 1))
                 }
             }
-            if (allowed) TextButton({ Reminder.post(ctx) }) { Text("Send a test reminder", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary)) }
-            if (!allowed && (p.reminders || denied)) TextButton({
-                ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
-            }) { Text("Notifications are off for QuenchKwest. Turn them on in system settings ›", style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.error)) }
-            if (Health.supported) HealthCard(store)
-            Text("Your data", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            OptionCard(false, { shareExport(ctx, store) }, Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(p.buddy.accent.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
-                        ShareGlyph(Modifier.size(18.dp))
+
+            SettingsHeading("Schedule & reminders")
+            SettingsGroup {
+                ScheduleEditor(p, onProfile)
+                SettingsDivider()
+                val active = p.reminders && allowed && channelEnabled
+                Row(Modifier.fillMaxWidth().toggleable(active, role = Role.Switch) {
+                    when {
+                        !allowed -> ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        !channelEnabled -> openChannel()
+                        else -> onProfile(p.copy(reminders = it))
                     }
-                    Spacer(Modifier.width(14.dp))
+                }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Export my data", style = MaterialTheme.typography.titleMedium)
-                        Text("Download your full drink history.", style = MaterialTheme.typography.bodyMedium)
+                        Text("Drink reminders", style = MaterialTheme.typography.titleMedium)
+                        Text("Only when you’re behind pace. Each drink gives you 2 quiet hours.", style = MaterialTheme.typography.bodyMedium)
                     }
-                    Text("›", style = MaterialTheme.typography.titleLarge.copy(color = Muted))
+                    Spacer(Modifier.width(12.dp))
+                    Switch(active, null, colors = SwitchDefaults.colors(uncheckedThumbColor = Muted,
+                        uncheckedBorderColor = Muted, uncheckedTrackColor = Color.White))
+                }
+                if (allowed) {
+                    SettingsDivider()
+                    SettingsAction("Sound and vibration", if (channelEnabled) null else "Blocked in Android settings", ::openChannel)
+                    if (channelEnabled) {
+                        SettingsDivider()
+                        SettingsAction("Send a test reminder") { Reminder.post(ctx, test = true) }
+                    }
+                } else if (p.reminders || denied) {
+                    SettingsAction("Open notification settings", "Notifications are off for QuenchKwest.") {
+                        ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+                    }
+                }
+            }
+            if (Health.supported) HealthCard(store)
+
+            SettingsHeading("Account & data")
+            SettingsGroup {
+                SyncCard()
+                SettingsDivider()
+                SettingsAction("Export my data", "Share your drink history as a JSON file.") { shareExport(ctx, store) }
+            }
+            SettingsHeading("App updates")
+            SettingsGroup { AppUpdates() }
+        }
+    }
+}
+
+@Composable
+private fun SettingsHeading(title: String) {
+    Text(title, Modifier.padding(start = 4.dp, top = 22.dp, bottom = 10.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleMedium)
+}
+
+@Composable
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color.White,
+        border = BorderStroke(1.dp, Line)) { Column(content = content) }
+}
+
+@Composable
+fun SettingsDivider() = HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = Line)
+
+@Composable
+private fun SettingsAction(label: String, detail: String? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+        .heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+        Box(Modifier.size(16.dp)) { Chevron(left = false, color = Muted) }
+    }
+}
+
+@Composable
+fun ScheduleTime(label: String, time: LocalTime, note: String? = null, onClick: () -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 18.dp, vertical = 17.dp), horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.padding(end = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+        Text(timeLabel(time), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun UnitSetting(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.titleMedium)
+        Segmented(options, selected, onSelect = onSelect)
+    }
+}
+
+@Composable
+private fun BuddyPicker(current: Buddy, pick: (Buddy) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+        val columns = if (maxWidth < 300.dp * LocalDensity.current.fontScale) 2 else 4
+        val primary = MaterialTheme.colorScheme.primary
+        FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = columns, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Buddy.entries.forEach { buddy ->
+                val selected = buddy == current
+                val shape = RoundedCornerShape(18.dp)
+                Column(Modifier.weight(1f).clip(shape).background(Color.White)
+                    .border(if (selected) 2.dp else 1.dp, if (selected) primary else Line, shape)
+                    .selectable(selected, role = Role.RadioButton) { pick(buddy) }
+                    .padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    VesselArt(buddy, .68f, Modifier.height(42.dp))
+                    Text(buddy.cat, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) primary else Ink)
                 }
             }
         }

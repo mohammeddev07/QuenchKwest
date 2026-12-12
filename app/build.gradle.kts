@@ -4,11 +4,14 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val healthConnectEnabled = providers.gradleProperty("healthConnectEnabled").orNull.toBoolean()
+
 android {
     namespace = "hero.water"
     compileSdk { version = release(37) { minorApiLevel = 0 } }
     defaultConfig {
         applicationId = "hero.water"
+        buildConfigField("boolean", "HEALTH_CONNECT_ENABLED", healthConnectEnabled.toString())
         minSdk = 33
         targetSdk = 37
         versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
@@ -32,7 +35,15 @@ android {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
-    buildFeatures { compose = true }
+    if (healthConnectEnabled) {
+        buildTypes.forEach { type ->
+            sourceSets.getByName(type.name).manifest.srcFile("src/healthConnect/AndroidManifest.xml")
+        }
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

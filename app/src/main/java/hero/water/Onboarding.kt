@@ -415,8 +415,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.SchedulePage(p: Profi
 @Composable
 fun ScheduleEditor(p: Profile, set: (Profile) -> Unit, enterFrom: Int? = null) {
     var editing by remember { mutableStateOf<Boolean?>(null) }
-    TimeRow("☀️", "Wake up", p.wake, enterFrom) { editing = true }
-    TimeRow("🌙", "Bedtime", p.sleep, enterFrom?.plus(1), bedtimeNote(p)) { editing = false }
+    if (enterFrom == null) {
+        ScheduleTime("Wake up", p.wake) { editing = true }
+        SettingsDivider()
+        ScheduleTime("Bedtime", p.sleep, bedtimeNote(p)) { editing = false }
+    } else {
+        TimeRow("☀️", "Wake up", p.wake, enterFrom) { editing = true }
+        TimeRow("🌙", "Bedtime", p.sleep, enterFrom + 1, bedtimeNote(p)) { editing = false }
+    }
     if (awakeHours(p) < 8) Text("That's only ${awakeHours(p)} h awake, so reminders stop at ${timeLabel(p.sleep, true)}. Check AM/PM.",
         style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B)), modifier = Modifier.padding(horizontal = 4.dp))
     editing?.let { wake ->
@@ -503,7 +509,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.RemindersPage(p: Prof
     var waking by remember { mutableStateOf(false) }
     var granted by remember { mutableStateOf<Boolean?>(null) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> granted = ok; waking = true }
-    Title("Want a gentle nudge?", "${p.buddy.cat} will remind you every 2 hours between ${timeLabel(p.wake, true)} and ${timeLabel(p.sleep, true)}, and stays quiet once you hit your goal.")
+    Title("Want a gentle nudge?", "${p.buddy.cat} checks in only if you’re behind pace between ${timeLabel(p.wake, true)} and ${timeLabel(p.sleep, true)}, and waits at least 2 hours after a drink.")
     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
         Cat(if (waking) CatAnim.Wake else CatAnim.Sleep, Modifier.height(200.dp).enter(2)) { if (waking) done(granted == true) }
     }

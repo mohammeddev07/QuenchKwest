@@ -70,7 +70,6 @@ class MainActivity : ComponentActivity() {
                 store.save(p)
                 val today = LocalDate.now()
                 if (p.goalMl != profile?.goalMl && store.today().isNotEmpty()) store.putDay(today, store.rawDay(today).first, p.goalMl)
-                if (p.reminders != profile?.reminders) Reminder.schedule(this@MainActivity, p.reminders)
                 profile = p
             }
             HeroTheme(profile?.buddy ?: Buddy.Water) {
