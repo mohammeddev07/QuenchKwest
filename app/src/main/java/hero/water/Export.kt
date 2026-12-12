@@ -25,7 +25,7 @@ fun exportJson(p: Profile, logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate
     val last7 = stats.filterKeys { it > today.minusDays(7) && it <= today }.values
 
     return JSONObject()
-        .put("app", "Water Hero")
+        .put("app", "QuenchKwest")
         .put("format_version", 1)
         .put("exported_at", now.withNano(0).toString())
         .put("about", "Daily hydration log. All volumes are millilitres. 'ml' is what was drunk; 'effective_ml' is ml × the " +
@@ -74,16 +74,16 @@ fun exportJson(p: Profile, logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate
 fun shareExport(c: Context, store: Store) {
     val json = exportJson(store.profile(), store.logs(), store::goalOn)
     val dir = File(c.cacheDir, "exports").apply { mkdirs() }
-    val file = File(dir, "water-hero-${LocalDate.now()}.json").apply { writeText(json.toString(2)) }
+    val file = File(dir, "quenchkwest-${LocalDate.now()}.json").apply { writeText(json.toString(2)) }
     val uri = FileProvider.getUriForFile(c, "${c.packageName}.files", file)
-    val prompt = "Here is my hydration log from Water Hero (JSON attached). Please look at how much I drink each day, " +
+    val prompt = "Here is my hydration log from QuenchKwest (JSON attached). Please look at how much I drink each day, " +
         "spot patterns (time of day, weekdays, drink types), tell me how I'm doing against my goal, and give me a few " +
         "specific, practical tips to drink more consistently."
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "application/json"
         putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_TEXT, prompt)
-        putExtra(Intent.EXTRA_SUBJECT, "Water Hero hydration log")
+        putExtra(Intent.EXTRA_SUBJECT, "QuenchKwest hydration log")
         clipData = ClipData.newRawUri(file.name, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }

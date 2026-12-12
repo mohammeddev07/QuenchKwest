@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.WaterHero" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.QuenchKwest" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/cream</item>
         <item name="android:windowSplashScreenBackground">@color/cream</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>

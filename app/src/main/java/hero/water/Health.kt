@@ -58,7 +58,7 @@ object Health {
         val app = c.applicationContext
         queue.execute {
             runCatching { block(app, app.getSystemService(HealthConnectManager::class.java)!!) }
-                .onFailure { Log.w("WaterHero", "Health Connect write failed", it); Store(app).healthBehind = true }
+                .onFailure { Log.w("QuenchKwest", "Health Connect write failed", it); Store(app).healthBehind = true }
         }
     }
 

@@ -20,7 +20,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:maxLines="1"
-            android:text="Water Hero"
+            android:text="QuenchKwest"
             android:textColor="#1E2A3B"
             android:textSize="16sp"
             android:textStyle="bold" />

@@ -46,7 +46,7 @@ class Widget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             val ready = store.onboarded
             listOf(R.id.percent, R.id.bar, R.id.add).forEach { v.setViewVisibility(it, if (ready) View.VISIBLE else View.GONE) }
-            if (!ready) v.setTextViewText(R.id.total, "Open Water Hero to set up")
+            if (!ready) v.setTextViewText(R.id.total, "Open QuenchKwest to set up")
             else {
                 val p = store.profile()
                 val (drink, ml) = store.last

@@ -133,7 +133,7 @@ object Sync {
                     val goalStale = store.dayStamp(d) > at && store.rawDay(d).first.isNotEmpty() && goal != cloudGoal
                     if (missing.isNotEmpty() || goalStale) pushDay(d, missing)
                 } catch (e: RuntimeException) { // a field of the wrong type: skip that day, keep syncing the rest
-                    Log.w("WaterHero", "Unreadable cloud day $d", e)
+                    Log.w("QuenchKwest", "Unreadable cloud day $d", e)
                 }
             }
             if (first) { // days this device has that the cloud doesn't yet (logged while signed out, or never synced)

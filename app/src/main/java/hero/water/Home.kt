@@ -420,7 +420,7 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
             // Denied twice, Android stops showing the prompt: send people to the system page instead.
             if (!allowed && (p.reminders || denied)) TextButton({
                 ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
-            }) { Text("Notifications are off for Water Hero. Turn them on in system settings ›", style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B))) }
+            }) { Text("Notifications are off for QuenchKwest. Turn them on in system settings ›", style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B))) }
             if (Health.supported) HealthCard(store)
             Text("Your data", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             OptionCard(false, { shareExport(ctx, store) }, Modifier.fillMaxWidth()) {

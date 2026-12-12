@@ -6,8 +6,8 @@
     <uses-permission android:name="android.permission.health.WRITE_HYDRATION" />
     <application
         android:icon="@mipmap/ic_launcher"
-        android:label="Water Hero"
-        android:theme="@style/Theme.WaterHero">
+        android:label="QuenchKwest"
+        android:theme="@style/Theme.QuenchKwest">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|density|fontScale|keyboard|keyboardHidden|locale|layoutDirection">
             <intent-filter>

@@ -241,7 +241,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Welcome(next: () -> U
         }
         Spacer(Modifier.weight(1f))
         if (arrived) {
-            Text("Water Hero", style = MaterialTheme.typography.displayLarge, modifier = Modifier.enter(0))
+            Text("QuenchKwest", style = MaterialTheme.typography.displayLarge, modifier = Modifier.enter(0))
             Spacer(Modifier.height(10.dp))
             Text("Every sip fills your buddy up.\nKeep them topped up and they'll keep you going.",
                 style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.enter(1))
