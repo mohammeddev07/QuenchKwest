@@ -27,14 +27,20 @@ object Health {
 
     fun granted(c: Context) = supported && c.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
 
-    fun mirror(c: Context, d: LocalDate) = job(c) { app, hc ->
-        val zone = ZoneId.systemDefault()
-        replace(hc, d.atStartOfDay(zone).toInstant(), d.plusDays(1).atStartOfDay(zone).toInstant(), mapOf(d to Store(app).day(d)))
+    fun mirror(c: Context, d: LocalDate) {
+        if (Build.VERSION.SDK_INT < 34) return
+        job(c) { app, hc ->
+            val zone = ZoneId.systemDefault()
+            replace(hc, d.atStartOfDay(zone).toInstant(), d.plusDays(1).atStartOfDay(zone).toInstant(), mapOf(d to Store(app).day(d)))
+        }
     }
 
-    fun mirrorAll(c: Context) = job(c) { app, hc ->
-        Store(app).healthBehind = false
-        replace(hc, Instant.EPOCH, Instant.now().plusSeconds(86_400), Store(app).logs())
+    fun mirrorAll(c: Context) {
+        if (Build.VERSION.SDK_INT < 34) return
+        job(c) { app, hc ->
+            Store(app).healthBehind = false
+            replace(hc, Instant.EPOCH, Instant.now().plusSeconds(86_400), Store(app).logs())
+        }
     }
 
     fun catchUp(c: Context) {
@@ -44,8 +50,8 @@ object Health {
 
     fun after(block: () -> Unit) = queue.execute(block)
 
+    @RequiresApi(34)
     private fun job(c: Context, block: (Context, HealthConnectManager) -> Unit) {
-        if (!supported) return
         val app = c.applicationContext
         queue.execute {
             runCatching { block(app, app.getSystemService(HealthConnectManager::class.java)!!) }
