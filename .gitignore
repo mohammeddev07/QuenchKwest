@@ -7,3 +7,14 @@ app/google-services.json
 *.keystore
 *.jks
 .DS_Store
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+captures/
+*.apk
+*.aab
+.env
+__pycache__/
+.superpowers/
+docs/
