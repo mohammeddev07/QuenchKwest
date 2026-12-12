@@ -29,10 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-/**
- * Settings' goal row. Editing happens in a panel of its own, with tap-only controls: anything draggable inside a
- * scrolling list gets changed by accident.
- */
 @Composable
 fun GoalSettings(p: Profile, onProfile: (Profile) -> Unit) {
     var editing by remember { mutableStateOf(false) }
@@ -58,7 +54,6 @@ private fun Tag(text: String) {
     }
 }
 
-/** The number itself and what the suggestion is based on. Every tap saves at once. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GoalSheet(p: Profile, onProfile: (Profile) -> Unit, onDismiss: () -> Unit) {
@@ -67,7 +62,6 @@ private fun GoalSheet(p: Profile, onProfile: (Profile) -> Unit, onDismiss: () ->
             Text("Daily goal", style = MaterialTheme.typography.headlineLarge)
             Amount(p.units.amount(p.goalMl), "${p.units.label} a day", "goal",
                 { onProfile(p.copy(goalMl = p.units.stepGoal(p.goalMl, -1))) }, { onProfile(p.copy(goalMl = p.units.stepGoal(p.goalMl, 1))) })
-            // Only a suggestion: the goal never moves unless it's tapped.
             val suggested = suggestedGoal(p.gender, p.weightKg, p.activity, p.climate)
             if (suggested != p.goalMl) TextButton({ onProfile(p.copy(goalMl = suggested)) }, Modifier.fillMaxWidth()) {
                 Text("Use suggested ${p.units.format(suggested)}", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))

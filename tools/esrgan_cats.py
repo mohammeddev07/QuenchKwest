@@ -1,18 +1,11 @@
-"""AI-upscale the 89x99 cat frames with Real-ESRGAN (ncnn build), keeping clean transparency.
-
-usage: python esrgan_cats.py <realesrgan-ncnn-vulkan dir> <src_dir> <out_dir> [model]
-Needs pillow + numpy. RGB and alpha are upscaled separately: the RGB gets its transparent
-area pre-filled with nearby fur colour so the model can't invent a halo at the edge.
-"""
 import glob, os, subprocess, sys, tempfile
 import numpy as np
 from PIL import Image, ImageFilter
 
-OUT_SCALE = 5  # final frame = 445x495; the app shows the cat at up to ~460 px tall
+OUT_SCALE = 5
 
 
 def bleed(rgb, a):
-    """Fill every non-solid pixel with the average of nearby solid ones, growing outward."""
     rgb = rgb.copy(); known = a >= 250
     h, w = a.shape
     for _ in range(40):
@@ -43,11 +36,9 @@ def enhance(exe_dir, path, model, tmp):
     size = (src.shape[1] * OUT_SCALE, src.shape[0] * OUT_SCALE)
     up_rgb = Image.open(p_rgb + '.x4.png').convert('RGB').resize(size, Image.LANCZOS)
     alpha = Image.open(p_a + '.x4.png').convert('L').resize(size, Image.LANCZOS)
-    # Silhouette: erode past the source's yellow matte, then smooth the ragged edge into a clean curve.
     al = alpha.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.GaussianBlur(2.2))
     al = np.clip((np.asarray(al).astype(np.float64) / 255 - 0.3) / 0.45, 0, 1)
     al = al * al * (3 - 2 * al)
-    # Edge colour: pixels near the edge take the colour of the fur just inside it (kills the yellow fringe).
     core = Image.fromarray((al > 0.99).astype(np.uint8) * 255).filter(ImageFilter.MinFilter(9))
     c = np.asarray(core).astype(np.float64) / 255
     blur = lambda x: np.asarray(Image.fromarray(np.clip(x, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(7))).astype(np.float64)
@@ -61,7 +52,7 @@ def enhance(exe_dir, path, model, tmp):
 
 if __name__ == '__main__':
     exe_dir, src, dst = sys.argv[1:4]
-    model = sys.argv[4] if len(sys.argv) > 4 else 'realesrgan-x4plus'  # anime model turned fur into ink lines
+    model = sys.argv[4] if len(sys.argv) > 4 else 'realesrgan-x4plus'
     with tempfile.TemporaryDirectory() as tmp:
         for f in sorted(glob.glob(os.path.join(src, 'cat_*.webp'))):
             enhance(exe_dir, f, model, tmp).save(os.path.join(dst, os.path.basename(f)), 'WEBP', quality=92, method=6)

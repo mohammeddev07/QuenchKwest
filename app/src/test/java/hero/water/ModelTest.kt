@@ -8,9 +8,9 @@ import org.junit.Test
 
 class ModelTest {
     @Test fun goal() {
-        assertEquals(2150, suggestedGoal(Gender.Other, 65, Activity.Chill, Climate.Cold))      // 65*33 = 2145 -> 2150
-        assertEquals(1200, suggestedGoal(Gender.Female, 30, Activity.Chill, Climate.Cold))     // floor
-        assertEquals(5000, suggestedGoal(Gender.Male, 200, Activity.Athlete, Climate.Hot))     // ceiling
+        assertEquals(2150, suggestedGoal(Gender.Other, 65, Activity.Chill, Climate.Cold))
+        assertEquals(1200, suggestedGoal(Gender.Female, 30, Activity.Chill, Climate.Cold))
+        assertEquals(5000, suggestedGoal(Gender.Male, 200, Activity.Athlete, Climate.Hot))
     }
 
     @Test fun logRoundTrip() {
@@ -25,9 +25,9 @@ class ModelTest {
     @Test fun streaks() {
         val t = java.time.LocalDate.of(2026, 12, 7)
         val days = setOf(t.minusDays(1), t.minusDays(2), t.minusDays(3), t.minusDays(6), t.minusDays(7))
-        assertEquals(3, currentStreak(days, t))              // today not logged yet: streak still alive
+        assertEquals(3, currentStreak(days, t))
         assertEquals(4, currentStreak(days + t, t))
-        assertEquals(0, currentStreak(setOf(t.minusDays(2)), t)) // missed yesterday: broken
+        assertEquals(0, currentStreak(setOf(t.minusDays(2)), t))
         assertEquals(3, bestStreak(days))
         assertEquals(0, bestStreak(emptySet()))
     }
@@ -40,11 +40,11 @@ class ModelTest {
         )
         val j = exportJson(Profile(goalMl = 2000), logs, { 2000 }, t, java.time.LocalDateTime.of(2026, 12, 7, 12, 0))
         val days = j.getJSONArray("days")
-        assertEquals("2026-12-06", days.getJSONObject(0).getString("date"))   // oldest first
+        assertEquals("2026-12-06", days.getJSONObject(0).getString("date"))
         val today = days.getJSONObject(1)
         assertEquals(750, today.getInt("total_ml"))
-        assertEquals(700, today.getInt("effective_ml"))                       // coffee counts 80%
-        assertEquals("07:00", today.getJSONArray("drinks").getJSONObject(0).getString("time")) // sorted by time
+        assertEquals(700, today.getInt("effective_ml"))
+        assertEquals("07:00", today.getJSONArray("drinks").getJSONObject(0).getString("time"))
         assertTrue(days.getJSONObject(0).getBoolean("goal_met"))
         assertEquals(2, j.getJSONObject("summary").getInt("current_streak_days"))
     }
@@ -65,35 +65,35 @@ class ModelTest {
     }
 
     @Test fun awakeWindow() {
-        assertEquals(16, awakeHours(Profile())) // 7 AM..11 PM
-        assertEquals(3, awakeHours(Profile(wake = LocalTime.of(9, 0), sleep = LocalTime.NOON))) // noon "bedtime" slip
-        assertEquals(17, awakeHours(Profile(wake = LocalTime.of(10, 0), sleep = LocalTime.of(3, 0)))) // past midnight
+        assertEquals(16, awakeHours(Profile()))
+        assertEquals(3, awakeHours(Profile(wake = LocalTime.of(9, 0), sleep = LocalTime.NOON)))
+        assertEquals(17, awakeHours(Profile(wake = LocalTime.of(10, 0), sleep = LocalTime.of(3, 0))))
     }
 
     @Test fun nudges() {
-        val p = Profile(goalMl = 2000) // awake 7 AM..11 PM
+        val p = Profile(goalMl = 2000)
         fun say(drank: Int, streak: Int, at: Int) = (0..20).map { nudge(p, drank, streak, LocalTime.of(at, 0), kotlin.random.Random(it)) }
-        assertTrue(say(0, 5, 21).all { "5-day streak" in it.first })        // evening, nothing logged, streak at risk
-        assertTrue(say(0, 0, 21).none { "streak" in it.first })             // no streak, nothing to lose
-        assertTrue(say(1600, 0, 12).all { "400 ml to go" in it.first })     // nearly there
-        assertTrue(say(200, 0, 15).all { "800 ml behind" in it.second })    // half the day gone, 1,000 due
-        assertTrue(say(900, 0, 22).all { "1,100 ml" in it.second })         // last call before bed
-        assertTrue(say(2400, 0, 12).none { "to go" in it.first })           // past goal: no "0 ml to go"
-        assertEquals(2, say(800, 0, 13).toSet().size)                       // on pace: both variants show up
+        assertTrue(say(0, 5, 21).all { "5-day streak" in it.first })
+        assertTrue(say(0, 0, 21).none { "streak" in it.first })
+        assertTrue(say(1600, 0, 12).all { "400 ml to go" in it.first })
+        assertTrue(say(200, 0, 15).all { "800 ml behind" in it.second })
+        assertTrue(say(900, 0, 22).all { "1,100 ml" in it.second })
+        assertTrue(say(2400, 0, 12).none { "to go" in it.first })
+        assertEquals(2, say(800, 0, 13).toSet().size)
     }
 
     @Test fun syncMerge() {
         val a = "28800,Water,250"; val b = "32400,Tea,200"
         val phone = diffMarks("", a, 100); val tablet = diffMarks("", b, 200)
-        assertEquals("$a;$b", logOf(mergeMarks(tablet, phone)))           // neither side's drink is lost
+        assertEquals("$a;$b", logOf(mergeMarks(tablet, phone)))
         val deleted = mergeMarks(phone, diffMarks(a, "", 300))
-        assertEquals("", logOf(mergeMarks(deleted, phone)))               // newer delete beats older add
-        assertEquals("", logOf(mergeMarks(deleted, marksOf(a))))          // old-format copy cannot resurrect
-        assertEquals(a, logOf(mergeMarks(deleted, diffMarks("", a, 400)))) // undo / re-add wins
+        assertEquals("", logOf(mergeMarks(deleted, phone)))
+        assertEquals("", logOf(mergeMarks(deleted, marksOf(a))))
+        assertEquals(a, logOf(mergeMarks(deleted, diffMarks("", a, 400))))
         assertEquals(phone, newer(phone, tablet))
         assertEquals(emptyMap<String, Long>(), newer(phone, deleted))
         assertEquals(deleted, decodeMarks(encodeMarks(deleted)))
-        assertEquals(mapOf(a to -101L), diffMarks(a, "", 50, phone))      // a slow clock can still delete what it sees
+        assertEquals(mapOf(a to -101L), diffMarks(a, "", 50, phone))
         assertEquals(a, logOf(decodeMarks("junk|1,Nope,1=5|$a=5|x=y")))
     }
 
@@ -107,7 +107,7 @@ class ModelTest {
         l = replaceEntry(l, l[0], l[0].copy(at = LocalTime.NOON))
         assertEquals(2, l.map { it.at }.toSet().size)
         assertEquals(1, replaceEntry(l, l[0], null).size)
-        val late = Entry(LocalTime.of(23, 59, 59), Drink.Water, 250)       // no wrapping round to 00:00
+        val late = Entry(LocalTime.of(23, 59, 59), Drink.Water, 250)
         assertEquals(listOf(LocalTime.of(23, 59, 58), LocalTime.of(23, 59, 59)), replaceEntry(listOf(late), null, late.copy(id = 1)).map { it.at })
     }
 
@@ -125,7 +125,7 @@ class ModelTest {
         widgetState(Profile(goalMl = 2200), 1360, Drink.Water, 250))
 
     @Test fun switchingUnits() {
-        assertEquals(237, Units.FlOz.adopt(250)); assertEquals(250, Units.Ml.adopt(237)) // same quick-add slot
+        assertEquals(237, Units.FlOz.adopt(250)); assertEquals(250, Units.Ml.adopt(237))
         assertEquals(414, Units.FlOz.adopt(400)); assertEquals(250, Units.Ml.adopt(250))
         assertEquals("143 lb", Units.FlOz.weight(65)); assertEquals("65 kg", Units.Ml.weight(65))
     }
@@ -136,18 +136,17 @@ class ModelTest {
     }
 
     @Test fun healthDeleteAnswersWithNull() {
-        // Health Connect reports a successful delete as onResult(null); that has to count as an answer.
         Health.await<Void> { run, done ->
             run.execute { @Suppress("UNCHECKED_CAST") (done as android.os.OutcomeReceiver<Any?, android.health.connect.HealthConnectException>).onResult(null) }
         }
     }
 
-    @Test fun impossibleNumbersAreSkipped() { // a bad cloud value must not crash every launch
+    @Test fun impossibleNumbersAreSkipped() {
         assertEquals(1, decode("90000,Water,250;-1,Water,250;3600,Water,-5;3600,Water,0;3600,Water,250").size)
         assertEquals("28800,Water,250", logOf(mapOf("90000,Water,250" to 5L, "-1,Water,250" to 5L, "28800,Water,250" to 5L)))
     }
 
-    @Test fun twinsFromOneSecondBothSurvive() { // logged before drinks had to be distinct
+    @Test fun twinsFromOneSecondBothSurvive() {
         val twice = "3600,Water,250;3600,Water,250"
         assertEquals("3600,Water,250;3601,Water,250", encode(decode(twice)))
         assertEquals("3600,Water,250;3601,Water,250", logOf(marksOf(twice)))
@@ -161,14 +160,14 @@ class ModelTest {
     }
 
     @Test fun reminderButtonSize() {
-        assertEquals(237, nudgeAmount(Profile(units = Units.FlOz), emptyList())) // a real 8 fl oz
+        assertEquals(237, nudgeAmount(Profile(units = Units.FlOz), emptyList()))
         assertEquals(250, nudgeAmount(Profile(), emptyList()))
         assertEquals(500, nudgeAmount(Profile(), listOf(Entry(LocalTime.of(8, 0), Drink.Water, 500), Entry(LocalTime.NOON, Drink.Tea, 200))))
     }
 
     @Test fun weightRulerMarks() {
         assertEquals(listOf(30, 31, 32, 33), Units.Ml.rulerMarks(28f, 33.4f, 30..200).map { it.second })
-        val lb = Units.FlOz.rulerMarks(63f, 68f, 30..200) // positions stay in kg, numbers are pounds
+        val lb = Units.FlOz.rulerMarks(63f, 68f, 30..200)
         assertEquals(listOf(140, 142, 144, 146, 148), lb.map { it.second })
         assertEquals(63.50f, lb.first().first, .01f)
     }

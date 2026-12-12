@@ -57,9 +57,7 @@ import kotlin.random.Random
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-// ---------- Cat sprites ----------
 
-/** Frame-by-frame cat animations: (drawable, milliseconds). */
 enum class CatAnim(val loop: Boolean, vararg val frames: Pair<Int, Long>) {
     Idle(true, R.drawable.cat_i0 to 2400, R.drawable.cat_i1 to 110, R.drawable.cat_i2 to 110, R.drawable.cat_i3 to 160,
         R.drawable.cat_i0 to 1600, R.drawable.cat_i2 to 120),
@@ -75,7 +73,6 @@ enum class CatAnim(val loop: Boolean, vararg val frames: Pair<Int, Long>) {
 private val frameCache = HashMap<Int, ImageBitmap>()
 private fun frame(res: Resources, id: Int) = frameCache.getOrPut(id) { android.graphics.BitmapFactory.decodeResource(res, id).asImageBitmap() }
 
-/** Plays [anim]; when a one-shot finishes it calls [onDone] and holds the last frame. Change the key to replay. */
 @Composable
 fun Cat(anim: CatAnim, modifier: Modifier = Modifier, playing: Boolean = true, replayKey: Any? = null, onDone: () -> Unit = {}) {
     val res = LocalResources.current
@@ -89,15 +86,9 @@ fun Cat(anim: CatAnim, modifier: Modifier = Modifier, playing: Boolean = true, r
     Image(frame(res, id), contentDescription = null, modifier = modifier.aspectRatio(89f / 99f), contentScale = ContentScale.Fit)
 }
 
-/**
- * The home-screen cat with a life of its own: sits and watches, strolls, jumps, pounces, gets the zoomies, naps.
- * [override] (a drink logged, a tap) interrupts whatever it's doing; [onDone] clears it and the routine resumes.
- * x = -1 / +1 are its resting spots left and right of the vessel, so it never parks in front of the progress.
- */
 @Composable
 fun RoamingCat(override: CatAnim?, sleepy: Boolean, replayKey: Any?, onDone: () -> Unit, modifier: Modifier = Modifier, onTap: () -> Unit) {
     val ctx = LocalContext.current
-    // "Remove animations" in system settings: keep the cat put.
     val calm = remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     val x = remember { Animatable(1f) }
     var anim by remember { mutableStateOf(CatAnim.Idle) }
@@ -114,37 +105,36 @@ fun RoamingCat(override: CatAnim?, sleepy: Boolean, replayKey: Any?, onDone: () 
         suspend fun toSide() { if (abs(x.value) < .8f) runTo(if (x.value < 0) -1f else 1f) }
         suspend fun jump() { anim = CatAnim.Jump; delay(jumpMs); anim = CatAnim.Idle }
         anim = CatAnim.Idle
-        toSide() // an interruption may have left it mid-stride in front of the vessel
+        toSide()
         while (true) {
             when (Random.nextInt(100)) {
-                in 0..34 -> { toSide(); delay(Random.nextLong(3_000, 8_000)) } // sit and watch
-                in 35..59 -> runTo(if (x.value > 0) -1f else 1f) // stroll to the other side
+                in 0..34 -> { toSide(); delay(Random.nextLong(3_000, 8_000)) }
+                in 35..59 -> runTo(if (x.value > 0) -1f else 1f)
                 in 60..69 -> jump()
-                in 70..79 -> coroutineScope { // pounce toward the vessel
+                in 70..79 -> coroutineScope {
                     facingLeft = x.value > 0
                     launch { x.animateTo(x.value + if (facingLeft) -.3f else .3f, tween(jumpMs.toInt())) }
                     jump()
                 }
-                in 80..87 -> { // zoomies: tear off one edge, burst back in from the other
+                in 80..87 -> {
                     val out = if (Random.nextBoolean()) 1.9f else -1.9f
                     runTo(out, 380); delay(Random.nextLong(600, 1_500)); x.snapTo(-out); runTo(if (out > 0) -1f else 1f, 380)
                 }
-                else -> { toSide(); anim = CatAnim.Sleep; delay(Random.nextLong(8_000, 15_000)); anim = CatAnim.Wake; delay(wakeMs); anim = CatAnim.Idle } // cat nap
+                else -> { toSide(); anim = CatAnim.Sleep; delay(Random.nextLong(8_000, 15_000)); anim = CatAnim.Wake; delay(wakeMs); anim = CatAnim.Idle }
             }
             delay(Random.nextLong(400, 1_500))
         }
     }
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
         val catH = 150.dp
-        val span = (maxWidth - catH * (89f / 99f)) / 2 // x = 1 puts the cat flush with the right edge
+        val span = (maxWidth - catH * (89f / 99f)) / 2
         val shown = override ?: anim
-        // The jump frames are drawn in place; lift the sprite along an arc so it actually leaves the ground.
         val hop = remember { Animatable(0f) }
         LaunchedEffect(shown == CatAnim.Jump, replayKey) { if (shown == CatAnim.Jump) { hop.snapTo(0f); hop.animateTo(1f, tween(jumpMs.toInt(), easing = LinearEasing)) } else hop.snapTo(0f) }
-        val flip = facingLeft && (shown == CatAnim.Run || shown == CatAnim.Jump) // only these frames are side-on and text-free
+        val flip = facingLeft && (shown == CatAnim.Run || shown == CatAnim.Jump)
         Cat(shown, Modifier.height(catH).offset(x = span * x.value).graphicsLayer {
             scaleX = if (flip) -1f else 1f
-            translationY = -4 * hop.value * (1 - hop.value) * 46.dp.toPx() // parabola, peaks mid-jump
+            translationY = -4 * hop.value * (1 - hop.value) * 46.dp.toPx()
         }
             .clickable(remember { MutableInteractionSource() }, null, onClick = onTap),
             replayKey = if (override != null) replayKey else null) { if (override != null) onDone() }
@@ -154,9 +144,7 @@ fun RoamingCat(override: CatAnim?, sleepy: Boolean, replayKey: Any?, onDone: () 
 private val jumpMs = CatAnim.Jump.frames.sumOf { it.second }
 private val wakeMs = CatAnim.Wake.frames.sumOf { it.second }
 
-// ---------- Vessels ----------
 
-/** Closed or open smooth path through [pts] (fractions of size). A repeated point keeps a corner sharp. */
 private fun smooth(pts: List<Offset>, s: Size, closed: Boolean): Path {
     val p = pts.map { Offset(it.x * s.width, it.y * s.height) }
     val mid = { a: Offset, b: Offset -> Offset((a.x + b.x) / 2, (a.y + b.y) / 2) }
@@ -181,29 +169,23 @@ private class Shape(val outline: List<Offset>, val open: Boolean, val liquidTop:
 private val glass = Shape(
     listOf(o(.06f, .03f), o(.06f, .03f), o(.16f, .93f), o(.17f, .985f), o(.83f, .985f), o(.84f, .93f), o(.94f, .03f), o(.94f, .03f)),
     open = true, liquidTop = .1f, liquidBottom = .9f, aspect = .74f)
-private val round = Shape( // short, round-bellied milk glass; straw drawn separately
+private val round = Shape(
     listOf(o(.17f, .17f), o(.17f, .17f), o(.18f, .3f), o(.03f, .56f), o(.04f, .84f), o(.2f, .985f), o(.8f, .985f), o(.96f, .84f), o(.97f, .56f), o(.82f, .3f), o(.83f, .17f), o(.83f, .17f)),
     open = true, liquidTop = .24f, liquidBottom = .94f, aspect = .8f)
-private val mug = Shape( // glass mug body; handle drawn separately
+private val mug = Shape(
     listOf(o(.06f, .16f), o(.06f, .16f), o(.08f, .9f), o(.11f, .985f), o(.68f, .985f), o(.71f, .9f), o(.73f, .16f), o(.73f, .16f)),
     open = true, liquidTop = .24f, liquidBottom = .93f, aspect = 1.02f)
-private val bottle = Shape( // generic contour bottle, no label
+private val bottle = Shape(
     mirror(listOf(o(.62f, .08f), o(.62f, .08f), o(.63f, .2f), o(.9f, .44f), o(.8f, .6f), o(.92f, .8f), o(.88f, .985f), o(.84f, .985f))),
     open = false, liquidTop = .17f, liquidBottom = .965f, aspect = .42f)
 
 private fun shapeOf(v: Vessel) = when (v) { Vessel.Glass -> glass; Vessel.Round -> round; Vessel.Mug -> mug; Vessel.Bottle -> bottle }
 fun aspectOf(v: Vessel) = shapeOf(v).aspect
 
-/**
- * A vessel whose liquid level shows [fill] (0..1). Liquid springs to new levels and sloshes when [slosh] changes.
- * Everything is drawn in code: waves, bubbles, crema, steam and glass highlights.
- */
 @Composable
 fun VesselArt(
     buddy: Buddy, fill: Float, modifier: Modifier = Modifier, slosh: Int = 0, liquid: Color = buddy.liquid,
-    /** Drinks stacked bottom-up, each as a fraction of the vessel; null shows one layer of [liquid]. */
     layers: List<Pair<Drink, Float>>? = null,
-    /** How fast the liquid chases [fill]: slow and lazy on Home, snappy when a finger is dragging it. */
     stiffness: Float = Spring.StiffnessVeryLow,
 ) {
     val level by animateFloatAsState(fill.coerceIn(0f, 1f), spring(dampingRatio = .62f, stiffness = stiffness), label = "level")
@@ -222,27 +204,21 @@ fun VesselArt(
         val body = smooth(shape.outline, s, closed = true)
         val rim = if (buddy.vessel == Vessel.Bottle) Color(0xFF9BB8A8) else Color(0xFFA9BCD3)
 
-        // floor shadow
         drawOval(Color.Black.copy(alpha = .07f), Offset(s.width * .08f, s.height * .955f), Size(s.width * .84f, s.height * .07f))
-        // glass body
         drawPath(body, if (buddy.vessel == Vessel.Bottle) Color(0x33A8E0C0) else Color(0x40DCEBFA))
-        // striped straw, drawn before the liquid so the drink covers its lower end
         if (buddy.vessel == Vessel.Round) {
             val from = Offset(s.width * .4f, s.height * .88f); val to = Offset(s.width * .74f, s.height * .02f)
             drawLine(Color.White, from, to, stroke * 2.6f, StrokeCap.Round)
             drawLine(Color(0xFFE86A6A), from, to, stroke * 2.6f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(stroke * 2f, stroke * 2f)))
         }
 
-        // liquid
         val top = shape.liquidTop * s.height
         val bottom = shape.liquidBottom * s.height
         val surface = bottom - level * (bottom - top)
         val amp = s.height * (.008f + .03f * wobble.value) * if (level > .001f) 1f else 0f
         clipPath(body) {
             if (level > .001f) {
-                // Layers bottom-up; the top one always reaches the (spring-animated) surface, lower boundaries ripple gently.
                 val segs: List<Pair<Drink?, Float>> = layers?.takeIf { it.isNotEmpty() } ?: listOf(null to 1f)
-                // Past 100% the layers shrink to fit, so the latest drink always shows on top.
                 val squeeze = 1f / maxOf(1f, segs.sumOf { it.second.toDouble() }.toFloat())
                 var acc = 0f
                 val ys = segs.mapIndexed { i, (_, f) ->
@@ -260,7 +236,6 @@ fun VesselArt(
                     val fizzy = d == Drink.Soda || d == Drink.Sparkling || (d == null && buddy != Buddy.Coffee && buddy != Buddy.Milk)
                     if (fizzy) bubbles(s, y, below, rise, if (d == Drink.Soda || buddy == Buddy.Cola && d == null) 16 else 6)
                 }
-                // depth: darker towards the bottom
                 drawRect(Color.Black.copy(alpha = if (topDrink == Drink.Milk || (topDrink == null && buddy == Buddy.Milk)) .03f else .08f),
                     Offset(0f, surface + (bottom - surface) * .55f), Size(s.width, bottom))
                 when {
@@ -270,16 +245,13 @@ fun VesselArt(
                         drawPath(wave(s, surface, amp, phase, surface + s.height * .02f), Color(0xFFF7F1E4))
                 }
             }
-            // glass base thickness
             drawRect(Color.White.copy(alpha = .35f), Offset(0f, bottom), Size(s.width, s.height - bottom))
         }
 
-        // highlights
         val hx = s.width * if (buddy.vessel == Vessel.Bottle) .3f else .2f
         drawLine(Color.White.copy(alpha = .75f), Offset(hx, s.height * .3f), Offset(hx + s.width * .025f, s.height * .72f), stroke * 1.4f, StrokeCap.Round)
         drawCircle(Color.White.copy(alpha = .75f), stroke * .8f, Offset(hx - s.width * .005f, s.height * .22f))
 
-        // outline
         drawPath(smooth(shape.outline, s, closed = !shape.open), rim, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
         when (buddy.vessel) {
             Vessel.Glass, Vessel.Round, Vessel.Mug -> {
@@ -287,7 +259,7 @@ fun VesselArt(
                 val y = shape.outline.first().y * s.height
                 drawOval(rim, Offset(l, y - s.height * .02f), Size(r - l, s.height * .04f), style = Stroke(stroke))
             }
-            Vessel.Bottle -> { // metal cap with crimp ridges
+            Vessel.Bottle -> {
                 val cx = s.width / 2; val w = s.width * .3f; val h = s.height * .065f
                 drawRoundRect(Color(0xFFB8C2CC), Offset(cx - w / 2, s.height * .02f), Size(w, h), androidx.compose.ui.geometry.CornerRadius(stroke))
                 for (i in 1..4) { val x = cx - w / 2 + w * i / 5; drawLine(Color(0xFF8E99A5), Offset(x, s.height * .03f), Offset(x, s.height * .075f), stroke * .4f) }
@@ -339,9 +311,7 @@ private fun DrawScope.steam(s: Size, t: Float, stroke: Float) {
     }
 }
 
-// ---------- Celebration ----------
 
-/** Droplet confetti that bursts from the centre each time [key] changes (not on first composition). */
 @Composable
 fun Burst(key: Int, colors: List<Color>, modifier: Modifier = Modifier) {
     val p = remember { Animatable(1f) }
@@ -356,7 +326,6 @@ fun Burst(key: Int, colors: List<Color>, modifier: Modifier = Modifier) {
             val pos = c + Offset((cos(a) * v * t).toFloat(), (sin(a) * v * t).toFloat() + size.height * .5f * t * t)
             val r = size.minDimension * (.012f + .008f * (i % 3)) * (1 - t * .4f)
             val col = colors[i % colors.size].copy(alpha = 1 - t)
-            // teardrop: circle plus a tip pointing back along the path
             drawCircle(col, r, pos)
             val tip = pos - Offset((cos(a) * r * 2).toFloat(), (sin(a) * r * 2).toFloat())
             drawPath(Path().apply {
@@ -368,7 +337,6 @@ fun Burst(key: Int, colors: List<Color>, modifier: Modifier = Modifier) {
     }
 }
 
-/** A single colour-coded droplet glyph, used for drink chips and the log. */
 @Composable
 fun Droplet(color: Color, modifier: Modifier = Modifier) = Canvas(modifier.aspectRatio(.8f)) {
     val w = size.width; val h = size.height

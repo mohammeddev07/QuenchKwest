@@ -92,7 +92,7 @@ fun Onboarding(onDone: (Profile) -> Unit) {
     var step by rememberSaveable { mutableStateOf(Step.Welcome) }
     var p by remember { mutableStateOf(Profile()) }
     var goalTouched by remember { mutableStateOf(false) }
-    var answered by remember { mutableStateOf(setOf<Step>()) } // no pre-selected answers on question pages
+    var answered by remember { mutableStateOf(setOf<Step>()) }
     fun go(to: Step) {
         if (to == Step.Goal && !goalTouched) p = p.copy(goalMl = suggestedGoal(p.gender, p.weightKg, p.activity, p.climate))
         answered += step
@@ -102,13 +102,12 @@ fun Onboarding(onDone: (Profile) -> Unit) {
     val next = { go(Step.entries[step.ordinal + 1]) }
 
     HeroTheme(p.buddy) { Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        // top bar: back + progress (hidden on the first and last page)
         val showBar = step != Step.Welcome && step != Step.Ready
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
                 Surface(onClick = { step = Step.entries[step.ordinal - 1] }, shape = CircleShape, color = Color.Transparent,
                     modifier = Modifier.size(48.dp).semantics { contentDescription = "Back" }) {
-                    Canvas(Modifier.padding(16.dp)) { // chevron
+                    Canvas(Modifier.padding(16.dp)) {
                         val w = size.width; val h = size.height
                         drawLine(Ink, Offset(w * .65f, 0f), Offset(w * .25f, h / 2), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
                         drawLine(Ink, Offset(w * .25f, h / 2), Offset(w * .65f, h), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
@@ -163,7 +162,6 @@ fun Onboarding(onDone: (Profile) -> Unit) {
     } }
 }
 
-// ---------- Page scaffolding ----------
 
 @Composable
 private fun Title(title: String, sub: String?) {
@@ -183,7 +181,6 @@ private fun Question(title: String, sub: String, mascot: Boolean = true, options
     if (mascot) Box(Modifier.fillMaxSize().enter(6), contentAlignment = Alignment.BottomEnd) { Cat(CatAnim.Idle, Modifier.height(140.dp).padding(bottom = 12.dp)) }
 }
 
-/** Single-choice row. Tapping selects and advances (one tap per question). */
 @Composable
 private fun Choice(label: String, note: String?, selected: Boolean, index: Int, cat: CatAnim? = null, onClick: () -> Unit) {
     OptionCard(selected, onClick, Modifier.fillMaxWidth().enter(index + 2)) {
@@ -213,11 +210,9 @@ private fun Bottom(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     BigButton(text, Modifier.padding(bottom = 16.dp), enabled, onClick)
 }
 
-// ---------- Pages ----------
 
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.Welcome(next: () -> Unit) {
-    // The cat runs in from off-screen, skids to a stop, sits, then the copy rises in.
     var arrived by remember { mutableStateOf(false) }
     val x = remember { Animatable(-1.4f) }
     LaunchedEffect(Unit) { x.animateTo(0f, tween(1500, easing = FastOutSlowInEasing)); arrived = true }
@@ -340,7 +335,6 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
     }
 }
 
-/** Direct-manipulation ruler: drag to move, release snaps to the nearest whole unit with a spring. */
 @Composable
 private fun Ruler(value: Int, range: IntRange, units: Units, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
     val haptic = LocalHapticFeedback.current
@@ -381,7 +375,6 @@ private fun Ruler(value: Int, range: IntRange, units: Units, onChange: (Int) -> 
 
 private val MaterialTheme_label = androidx.compose.ui.text.TextStyle(fontFamily = Outfit, fontSize = 14.sp)
 
-/** Shown once, during setup: what a mouthful comes to, so amounts can be logged by feel. */
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.MouthfulPage(units: Units, setUnits: (Units) -> Unit, next: () -> Unit) {
     Title("How big is a mouthful?", "So you can log without a measuring cup.")
@@ -418,14 +411,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.SchedulePage(p: Profi
     Bottom("Continue", onClick = next)
 }
 
-/** Wake-up and bedtime rows with a time-picker dialog; shared by onboarding and Settings. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduleEditor(p: Profile, set: (Profile) -> Unit, enterFrom: Int? = null) {
-    var editing by remember { mutableStateOf<Boolean?>(null) } // true = wake, false = sleep
+    var editing by remember { mutableStateOf<Boolean?>(null) }
     TimeRow("☀️", "Wake up", p.wake, enterFrom) { editing = true }
     TimeRow("🌙", "Bedtime", p.sleep, enterFrom?.plus(1), bedtimeNote(p)) { editing = false }
-    // Classic slip: "12:00" bedtime picked as noon, which silences every afternoon reminder.
     if (awakeHours(p) < 8) Text("That's only ${awakeHours(p)} h awake, so reminders stop at ${timeLabel(p.sleep, true)}. Check AM/PM.",
         style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFD9472B)), modifier = Modifier.padding(horizontal = 4.dp))
     editing?.let { wake ->
@@ -467,7 +458,6 @@ fun TimeRow(icon: String, label: String, t: LocalTime, index: Int? = null, note:
 
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.GoalPage(p: Profile, next: () -> Unit, set: (Int) -> Unit) {
-    // Count up and fill the vessel together, then the cat jumps and droplets burst.
     val shown = remember { Animatable(0f) }
     var burst by remember { mutableIntStateOf(0) }
     var jumping by remember { mutableStateOf(false) }
@@ -515,7 +505,6 @@ private fun androidx.compose.foundation.layout.ColumnScope.RemindersPage(p: Prof
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> granted = ok; waking = true }
     Title("Want a gentle nudge?", "${p.buddy.cat} will remind you every 2 hours between ${timeLabel(p.wake, true)} and ${timeLabel(p.sleep, true)}, and stays quiet once you hit your goal.")
     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-        // Sleeping cat; the permission answer wakes it with a "!" before moving on.
         Cat(if (waking) CatAnim.Wake else CatAnim.Sleep, Modifier.height(200.dp).enter(2)) { if (waking) done(granted == true) }
     }
     Bottom("Turn on reminders", enabled = !waking) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }

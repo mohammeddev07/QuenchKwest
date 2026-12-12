@@ -7,7 +7,6 @@
                 android:startColor="#8FD0FF" android:endColor="#2F7BEA" />
         </aapt:attr>
     </path>
-    <!-- soft glow behind the head -->
     <path android:pathData="M12,46 a42,42 0 1,0 84,0 a42,42 0 1,0 -84,0">
         <aapt:attr name="android:fillColor">
             <gradient android:type="radial" android:centerX="54" android:centerY="46" android:gradientRadius="42"

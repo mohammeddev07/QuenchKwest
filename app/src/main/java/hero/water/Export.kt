@@ -13,10 +13,6 @@ import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * A self-describing JSON export an AI assistant can read without further explanation:
- * a plain-language "about", the profile, hydration factors, a summary, then one object per day.
- */
 fun exportJson(p: Profile, logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate) -> Int, today: LocalDate = LocalDate.now(), now: LocalDateTime = LocalDateTime.now()): JSONObject {
     val days = logs.toSortedMap()
     val stats = days.mapValues { (d, es) -> DayStat(es.sumOf { it.effectiveMl }, goalOn(d)) }
@@ -70,7 +66,6 @@ fun exportJson(p: Profile, logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate
         })
 }
 
-/** Writes the export to the cache and opens the share sheet with a ready-made prompt, e.g. straight into an AI chat app. */
 fun shareExport(c: Context, store: Store) {
     val json = exportJson(store.profile(), store.logs(), store::goalOn)
     val dir = File(c.cacheDir, "exports").apply { mkdirs() }
