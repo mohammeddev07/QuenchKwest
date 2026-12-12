@@ -130,6 +130,11 @@ class ModelTest {
         assertEquals("143 lb", Units.FlOz.weight(65)); assertEquals("65 kg", Units.Ml.weight(65))
     }
 
+    @Test fun weightUnitIsIndependentOfVolumeUnit() {
+        assertEquals("143 lb", Profile(units = Units.Ml, lb = true).weightUnit.weight(65))
+        assertEquals("65 kg", Profile(units = Units.FlOz, lb = false).weightUnit.weight(65))
+    }
+
     @Test fun healthDeleteAnswersWithNull() {
         Health.await<Void> { run, done ->
             run.execute { @Suppress("UNCHECKED_CAST") (done as android.os.OutcomeReceiver<Any?, android.health.connect.HealthConnectException>).onResult(null) }
