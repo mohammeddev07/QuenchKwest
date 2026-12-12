@@ -38,7 +38,7 @@ fun GoalSettings(p: Profile, onProfile: (Profile) -> Unit) {
                 Text("Daily goal", style = MaterialTheme.typography.bodyMedium)
                 Text(p.units.format(p.goalMl), style = MaterialTheme.typography.titleLarge)
                 FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Tag(p.units.weight(p.weightKg)); Tag(p.activity.label); Tag("${p.climate.label} weather")
+                    Tag(p.weightUnit.weight(p.weightKg)); Tag(p.activity.label); Tag("${p.climate.label} weather")
                 }
             }
             Text("›", style = MaterialTheme.typography.titleLarge.copy(color = Muted))
@@ -66,7 +66,7 @@ private fun GoalSheet(p: Profile, onProfile: (Profile) -> Unit, onDismiss: () ->
             if (suggested != p.goalMl) TextButton({ onProfile(p.copy(goalMl = suggested)) }, Modifier.fillMaxWidth()) {
                 Text("Use suggested ${p.units.format(suggested)}", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
             }
-            Amount(p.units.weight(p.weightKg), "your weight", "weight",
+            Amount(p.weightUnit.weight(p.weightKg), "your weight", "weight",
                 { onProfile(p.copy(weightKg = (p.weightKg - 1).coerceAtLeast(30))) }, { onProfile(p.copy(weightKg = (p.weightKg + 1).coerceAtMost(200))) })
             Picks(Activity.entries, p.activity, { it.label }) { onProfile(p.copy(activity = it)) }
             Picks(Climate.entries, p.climate, { it.label }) { onProfile(p.copy(climate = it)) }
