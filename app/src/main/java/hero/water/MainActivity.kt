@@ -20,7 +20,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -88,7 +89,7 @@ class MainActivity : ComponentActivity() {
 
 val Cream = Color(0xFFFFF7EC)
 val Ink = Color(0xFF1E2A3B)
-val Muted = Color(0xFF6B7589)
+val Muted = Color(0xFF525F73)
 val Line = Color(0xFFEADFCF)
 
 private fun outfit(w: Int) = Font(R.font.outfit, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
@@ -99,7 +100,12 @@ fun HeroTheme(buddy: Buddy, content: @Composable () -> Unit) {
     val t = TextStyle(fontFamily = Outfit, color = Ink)
     MaterialTheme(
         colorScheme = lightColorScheme(
-            primary = buddy.accent, onPrimary = Color.White, inversePrimary = androidx.compose.ui.graphics.lerp(buddy.accent, Color.White, .45f),
+            primary = when (buddy) {
+                Buddy.Water -> Color(0xFF1161B5)
+                Buddy.Milk -> Color(0xFF435F90)
+                Buddy.Coffee -> Color(0xFF85491F)
+                Buddy.Cola -> Color(0xFFAD3420)
+            }, onPrimary = Color.White, inversePrimary = androidx.compose.ui.graphics.lerp(buddy.accent, Color.White, .45f),
             secondaryContainer = Line, background = Cream, surface = Color.White,
             onSurface = Ink, onBackground = Ink, surfaceVariant = Color(0xFFF6EEE2), outline = Line,
         ),
@@ -138,10 +144,10 @@ fun BigButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = tr
     val haptic = LocalHapticFeedback.current
     Button(
         onClick = { haptic.performHapticFeedback(HapticFeedbackType.Confirm); onClick() },
-        modifier.fillMaxWidth().height(60.dp).scale(s), enabled = enabled, interactionSource = src,
+        modifier.fillMaxWidth().heightIn(min = 60.dp).scale(s), enabled = enabled, interactionSource = src,
         shape = RoundedCornerShape(30.dp), contentPadding = PaddingValues(horizontal = 24.dp),
         colors = ButtonDefaults.buttonColors(disabledContainerColor = Line, disabledContentColor = Muted),
-    ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+    ) { Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge) }
 }
 
 @Composable

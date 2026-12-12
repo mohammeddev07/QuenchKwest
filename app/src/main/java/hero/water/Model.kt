@@ -68,6 +68,10 @@ enum class Units(val label: String) {
     }
     fun snap(ml: Float) = if (this == Ml) ((ml / 25).roundToInt() * 25).coerceIn(25, 1000)
         else toMl((ml / ML_PER_FLOZ).roundToInt().coerceIn(1, 34))
+    fun stepDrink(ml: Int, direction: Int): Int {
+        val increment = if (this == Ml) 25f else ML_PER_FLOZ.toFloat()
+        return snap(ml + direction * increment)
+    }
     fun stepGoal(goalMl: Int, dir: Int) =
         (if (this == Ml) goalMl + 50 * dir else toMl((goalMl / ML_PER_FLOZ).roundToInt() + 2 * dir)).coerceIn(1000, 6000)
 }
@@ -84,7 +88,7 @@ data class Profile(
     val reminders: Boolean = false,
     val units: Units = Units.Ml,
     val lb: Boolean = false,
-)
+) : java.io.Serializable
 
 val Profile.weightUnit get() = if (lb) Units.FlOz else Units.Ml
 
@@ -111,9 +115,12 @@ fun awake(p: Profile, now: LocalTime = LocalTime.now()) =
 
 fun awakeHours(p: Profile) = Math.floorMod(p.sleep.toSecondOfDay() - p.wake.toSecondOfDay(), 86400) / 3600
 
-data class Entry(val at: LocalTime, val drink: Drink, val ml: Int, val id: Long = System.nanoTime()) {
+data class Entry(val at: LocalTime, val drink: Drink, val ml: Int, val id: Long = System.nanoTime()) : java.io.Serializable {
     val effectiveMl get() = (ml * drink.hydration).roundToInt()
 }
+
+fun dateInMonth(selected: LocalDate, month: java.time.YearMonth, today: LocalDate): LocalDate =
+    minOf(month.atDay(minOf(selected.dayOfMonth, month.lengthOfMonth())), today)
 
 fun replaceEntry(entries: List<Entry>, old: Entry?, new: Entry?): List<Entry> {
     fun same(a: Entry, b: Entry) = a.at == b.at && a.drink == b.drink && a.ml == b.ml
