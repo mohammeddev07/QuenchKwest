@@ -130,6 +130,8 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     var day by remember { mutableStateOf(LocalDate.now()) }
     var entries by remember { mutableStateOf(store.today()) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    val appCtx = LocalContext.current.applicationContext
+    val update by produceState<Update?>(null) { value = checkForUpdate(appCtx) } // once per app start
     // The app can sit open past midnight: roll over to a fresh day instead of writing into the old one.
     LifecycleResumeEffect(Unit) { entries = store.today(); onPauseOrDispose {} } // picks up drinks logged from a notification
     val synced = Sync.version.intValue
@@ -194,6 +196,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 168.dp)) {
             item { Header(streak, entries.isNotEmpty(), { settings = true }) { showHistory = true } }
+            update?.let { u -> item { UpdateBanner(u, Modifier.padding(horizontal = 20.dp)) } }
             item {
                 // Hero: the vessel is the progress meter; the cat roams around it and reacts to every log.
                 Box(Modifier.fillMaxWidth().height(400.dp), contentAlignment = Alignment.BottomCenter) {
