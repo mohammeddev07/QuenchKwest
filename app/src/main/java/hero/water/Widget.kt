@@ -20,15 +20,14 @@ fun widgetState(p: Profile, drank: Int, drink: Drink, ml: Int) = WidgetState(
     "+ ${p.units.format(ml)} ${drink.label.lowercase()}",
 )
 
-/** Home screen widget: today's progress and one button that logs the last drink again. */
 class Widget : AppWidgetProvider() {
     override fun onReceive(c: Context, i: Intent) {
         if (i.action != ADD) return super.onReceive(c, i)
         val store = Store(c)
         if (!store.onboarded) return
         val (drink, ml) = store.last
-        store.addNow(drink, ml, store.profile().goalMl) // saving redraws the widget
-        val pending = goAsync() // keeps the process alive until Health Connect has the drink
+        store.addNow(drink, ml, store.profile().goalMl)
+        val pending = goAsync()
         Health.after { pending.finish() }
     }
 

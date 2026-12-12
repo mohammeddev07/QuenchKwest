@@ -79,7 +79,6 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/** The colour a day "fills" with in the calendar: the buddy's drink, except milk, which would vanish on cream. */
 fun fillColor(b: Buddy) = if (b == Buddy.Milk) b.accent else b.liquid
 
 @Composable
@@ -89,7 +88,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
     var month by remember { mutableStateOf(YearMonth.from(today)) }
     var selected by remember { mutableStateOf(today) }
     val first = history.keys.minOrNull()?.let(YearMonth::from) ?: YearMonth.from(today)
-    var rev by remember { mutableIntStateOf(0) } // an edit can change a time without changing any day's totals
+    var rev by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
     var adding by remember { mutableStateOf<LocalDate?>(null) }
     val snack = remember { SnackbarHostState() }
@@ -101,7 +100,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
         rev++; onChanged()
     }
     fun delete(d: LocalDate, e: Entry) {
-        val goal = store.goalOn(d) // emptying a day forgets its goal, so Undo has to bring it back
+        val goal = store.goalOn(d)
         change(d, e, null)
         scope.launch {
             snack.currentSnackbarData?.dismiss()
@@ -179,7 +178,7 @@ fun IconButton(desc: String, onClick: () -> Unit, enabled: Boolean = true, conte
 }
 
 @Composable
-fun ShareGlyph(modifier: Modifier) = Canvas(modifier) { // tray with an arrow out of it
+fun ShareGlyph(modifier: Modifier) = Canvas(modifier) {
     val w = size.width; val sw = 2.dp.toPx()
     drawLine(Ink, Offset(w / 2, w * .62f), Offset(w / 2, 0f), sw, StrokeCap.Round)
     drawLine(Ink, Offset(w / 2, 0f), Offset(w * .22f, w * .28f), sw, StrokeCap.Round)
@@ -196,7 +195,6 @@ fun Chevron(left: Boolean, color: Color = Ink) = Canvas(Modifier.fillMaxSize().p
     drawLine(color, Offset(w * b, h / 2), Offset(w * a, h), 2.5.dp.toPx(), StrokeCap.Round)
 }
 
-// ---------- Streak ----------
 
 @Composable
 private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, modifier: Modifier) {
@@ -227,7 +225,6 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
                 }
             }
             Spacer(Modifier.height(16.dp))
-            // This week, Monday first: a dot per day, ticked when logged.
             val monday = today.with(DayOfWeek.MONDAY)
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 for (i in 0..6) {
@@ -240,7 +237,7 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
                         Box(Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = if (d > today) .4f else 1f))
                             .then(if (d == today) Modifier.border(2.dp, Color(0xFFE8590C), CircleShape) else Modifier), contentAlignment = Alignment.Center) {
                             Box(Modifier.size(34.dp * s).clip(CircleShape).background(Color(0xFFFF8A3D)))
-                            if (on) Canvas(Modifier.size(14.dp)) { // tick
+                            if (on) Canvas(Modifier.size(14.dp)) {
                                 val w = size.width
                                 drawPath(Path().apply { moveTo(w * .1f, w * .55f); lineTo(w * .4f, w * .82f); lineTo(w * .92f, w * .2f) },
                                     Color.White, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
@@ -253,7 +250,6 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
     }
 }
 
-/** A code-drawn flame that flickers when lit and sits grey when the streak is out. */
 @Composable
 fun Flame(lit: Boolean, modifier: Modifier) {
     val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "flame")
@@ -283,11 +279,10 @@ fun RollingNumber(n: Int, style: androidx.compose.ui.text.TextStyle) =
             (slideOutVertically { if (up) -it else it } + fadeOut())
     }, label = "roll") { Text("$it", style = style) }
 
-// ---------- Calendar ----------
 
 @Composable
 private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>, today: LocalDate, selected: LocalDate, pick: (LocalDate) -> Unit) {
-    val lead = m.atDay(1).dayOfWeek.value - 1 // Monday-first
+    val lead = m.atDay(1).dayOfWeek.value - 1
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth()) {
             DayOfWeek.entries.forEach {
@@ -312,7 +307,6 @@ private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>
     }
 }
 
-/** A day is a little round glass: it fills to that day's percentage; a full one gets a gold rim. */
 @Composable
 private fun DayCell(d: LocalDate, stat: DayStat?, units: Units, liquid: Color, accent: Color, isToday: Boolean, isSelected: Boolean, future: Boolean, onClick: () -> Unit) {
     val fill by animateFloatAsState((stat?.fraction ?: 0f).coerceIn(0f, 1f), spring(.7f, Spring.StiffnessVeryLow), label = "dayfill")
@@ -364,7 +358,6 @@ private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<En
         Text("${p.units.amount(ml)} of ${p.units.format(goal)} · ${(ml * 100f / goal).roundToInt()}%" + if (stat?.hit == true) " · goal hit" else "",
             style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(10.dp))
-        // progress bar in the buddy's drink colour
         val f by animateFloatAsState((ml / goal.toFloat()).coerceIn(0f, 1f), spring(.8f, Spring.StiffnessLow), label = "bar")
         Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Color(0xFFF1EADF))) {
             Box(Modifier.fillMaxWidth(f).height(10.dp).clip(CircleShape).background(fillColor(p.buddy)))

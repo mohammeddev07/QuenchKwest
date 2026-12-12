@@ -53,24 +53,20 @@ import java.time.LocalDate
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
-    // Sync only while the app is on screen; the first pass on each start catches up on anything missed.
     override fun onStart() { super.onStart(); Sync.start(this); Health.catchUp(this) }
     override fun onStop() { super.onStop(); Sync.stop() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The app is always light, so ask for dark bar icons even when the phone is in dark mode.
         val bars = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         val store = Store(this)
         setContent {
             var profile by remember { mutableStateOf(if (store.onboarded) store.profile() else null) }
             val synced = Sync.version.intValue
-            LaunchedEffect(synced) { if (synced > 0 && store.onboarded) profile = store.profile() } // settings changed on another device
-            // Wake/bedtime changes need no reschedule: the receiver reads the profile each time it fires.
+            LaunchedEffect(synced) { if (synced > 0 && store.onboarded) profile = store.profile() }
             fun update(p: Profile) {
                 store.save(p)
-                // Today follows a new goal straight away; earlier days keep the goal they had.
                 val today = LocalDate.now()
                 if (p.goalMl != profile?.goalMl && store.today().isNotEmpty()) store.putDay(today, store.rawDay(today).first, p.goalMl)
                 if (p.reminders != profile?.reminders) Reminder.schedule(this@MainActivity, p.reminders)
@@ -89,7 +85,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// ---------- Design tokens ----------
 
 val Cream = Color(0xFFFFF7EC)
 val Ink = Color(0xFF1E2A3B)
@@ -122,16 +117,13 @@ fun HeroTheme(buddy: Buddy, content: @Composable () -> Unit) {
     )
 }
 
-// ---------- Shared components ----------
 
-/** Staggered entrance: fades and rises in [index] * 70 ms after first composition. */
 fun Modifier.enter(index: Int): Modifier = composed {
     val a = remember { Animatable(0f) }
     LaunchedEffect(Unit) { delay(80L + index * 70L); a.animateTo(1f, spring(.8f, Spring.StiffnessLow)) }
     graphicsLayer { alpha = a.value.coerceIn(0f, 1f); translationY = (1 - a.value) * 24.dp.toPx() }
 }
 
-/** Press-squish: the element shrinks a touch while held, springs back on release. */
 @Composable
 fun rememberSquish(): Pair<MutableInteractionSource, Float> {
     val src = remember { MutableInteractionSource() }
@@ -152,7 +144,6 @@ fun BigButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = tr
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
-/** A selectable card: tinted and outlined in the accent colour when selected. */
 @Composable
 fun OptionCard(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val (src, s) = rememberSquish()

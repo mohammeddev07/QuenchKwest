@@ -19,12 +19,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URL
 
-/** A newer release on GitHub. [apkUrl] is the release's APK: the browser downloads it and the system installer takes over. */
 data class Update(val version: String, val apkUrl: String)
 
 private const val LATEST = "https://api.github.com/repos/mohammeddev07/QuenchKwest/releases/latest"
 
-/** Dotted versions compared number by number, so 1.0.10 is newer than 1.0.9. */
 fun isNewer(candidate: String, installed: String): Boolean {
     val a = candidate.split('.').map { it.toIntOrNull() ?: 0 }
     val b = installed.split('.').map { it.toIntOrNull() ?: 0 }
@@ -35,7 +33,6 @@ fun isNewer(candidate: String, installed: String): Boolean {
     return false
 }
 
-/** The latest release if it is newer than this install; null when up to date, offline, or the release has no APK. */
 suspend fun checkForUpdate(ctx: Context): Update? = withContext(Dispatchers.IO) {
     runCatching {
         val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: return@runCatching null
