@@ -22,13 +22,13 @@ import java.util.concurrent.TimeUnit
 
 object Health {
     const val PERMISSION = "android.permission.health.WRITE_HYDRATION"
-    val supported get() = Build.VERSION.SDK_INT >= 34
+    val supported get() = BuildConfig.HEALTH_CONNECT_ENABLED && Build.VERSION.SDK_INT >= 34
     private val queue = Executors.newSingleThreadExecutor()
 
     fun granted(c: Context) = supported && c.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
 
     fun mirror(c: Context, d: LocalDate) {
-        if (Build.VERSION.SDK_INT < 34) return
+        if (!BuildConfig.HEALTH_CONNECT_ENABLED || Build.VERSION.SDK_INT < 34) return
         job(c) { app, hc ->
             val zone = ZoneId.systemDefault()
             replace(hc, d.atStartOfDay(zone).toInstant(), d.plusDays(1).atStartOfDay(zone).toInstant(), mapOf(d to Store(app).day(d)))
@@ -36,7 +36,7 @@ object Health {
     }
 
     fun mirrorAll(c: Context) {
-        if (Build.VERSION.SDK_INT < 34) return
+        if (!BuildConfig.HEALTH_CONNECT_ENABLED || Build.VERSION.SDK_INT < 34) return
         job(c) { app, hc ->
             Store(app).healthBehind = false
             replace(hc, Instant.EPOCH, Instant.now().plusSeconds(86_400), Store(app).logs())
@@ -44,11 +44,14 @@ object Health {
     }
 
     fun catchUp(c: Context) {
+        if (!supported) return
         val store = Store(c)
         if (store.health && store.healthBehind && granted(c)) mirrorAll(c)
     }
 
-    fun after(block: () -> Unit) = queue.execute(block)
+    fun after(block: () -> Unit) {
+        if (supported) queue.execute(block) else block()
+    }
 
     @RequiresApi(34)
     private fun job(c: Context, block: (Context, HealthConnectManager) -> Unit) {

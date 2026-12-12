@@ -1,7 +1,7 @@
 package hero.water
 
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,26 +31,23 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun GoalSettings(p: Profile, onProfile: (Profile) -> Unit) {
     var editing by remember { mutableStateOf(false) }
-    OptionCard(false, { editing = true }, Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+    val accent = MaterialTheme.colorScheme.primary
+    Surface(onClick = { editing = true }, modifier = Modifier.fillMaxWidth(),
+        color = androidx.compose.ui.graphics.lerp(Color.White, accent, .09f), shape = RoundedCornerShape(24.dp)) {
+        Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Daily goal", style = MaterialTheme.typography.bodyMedium)
-                Text(p.units.format(p.goalMl), style = MaterialTheme.typography.titleLarge)
-                FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Tag(p.weightUnit.weight(p.weightKg)); Tag(p.activity.label); Tag("${p.climate.label} weather")
-                }
+                Text("Daily goal", style = MaterialTheme.typography.titleMedium)
+                Text(p.units.format(p.goalMl), style = MaterialTheme.typography.headlineLarge.copy(color = accent))
+                Text("Edit goal and profile  ›", style = MaterialTheme.typography.bodyMedium.copy(color = accent),
+                    modifier = Modifier.padding(top = 4.dp))
             }
-            Text("›", style = MaterialTheme.typography.titleLarge.copy(color = Muted))
+            if (LocalDensity.current.fontScale < 1.5f) {
+                Cat(CatAnim.Idle, Modifier.height(96.dp), playing = false)
+            }
         }
     }
     if (editing) GoalSheet(p, onProfile) { editing = false }
-}
-
-@Composable
-private fun Tag(text: String) {
-    Surface(shape = CircleShape, color = Color(0xFFF6EEE2)) {
-        Text(text, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium.copy(color = Ink))
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,7 +74,7 @@ private fun GoalSheet(p: Profile, onProfile: (Profile) -> Unit, onDismiss: () ->
 private fun Amount(value: String, caption: String, name: String, less: () -> Unit, more: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         Stepper("−", "Decrease $name", less)
-        Column(Modifier.width(200.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, style = MaterialTheme.typography.headlineLarge)
             Text(caption, style = MaterialTheme.typography.bodyMedium)
         }

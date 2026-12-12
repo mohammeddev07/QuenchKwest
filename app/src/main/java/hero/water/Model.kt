@@ -203,7 +203,8 @@ class Store(context: Context) {
     }
 
     fun save(pr: Profile, at: Long = System.currentTimeMillis(), push: Boolean = true) {
-        if (pr.units != profile().units && p.contains("last_ml")) p.edit().putInt("last_ml", pr.units.adopt(p.getInt("last_ml", 250))).apply()
+        val prior = profile()
+        if (pr.units != prior.units && p.contains("last_ml")) p.edit().putInt("last_ml", pr.units.adopt(p.getInt("last_ml", 250))).apply()
         p.edit()
         .putBoolean("onboarded", true).putLong("profile_at", at)
         .putString("buddy", pr.buddy.name).putString("gender", pr.gender.name).putInt("weight", pr.weightKg)
@@ -212,6 +213,8 @@ class Store(context: Context) {
         .putInt("goal", pr.goalMl).putBoolean("reminders", pr.reminders).putString("units", pr.units.name).putBoolean("lb", pr.lb)
         .apply()
         Widget.refresh(app)
+        if (prior.reminders != pr.reminders || prior.wake != pr.wake || prior.sleep != pr.sleep ||
+            prior.goalMl != pr.goalMl || prior.units != pr.units) Reminder.refresh(app)
         if (push) changed?.invoke(null, emptyMap())
     }
 
@@ -252,7 +255,8 @@ class Store(context: Context) {
             putLong("at_$d", at)
         }.apply()
         if (d == LocalDate.now()) Widget.refresh(app)
-        if (health && drinksChanged) if (Health.granted(app)) Health.mirror(app, d) else healthBehind = true
+        if (drinksChanged && d >= LocalDate.now().minusDays(1)) Reminder.refresh(app)
+        if (Health.supported && health && drinksChanged) if (Health.granted(app)) Health.mirror(app, d) else healthBehind = true
     }
 
     fun marks(d: LocalDate): Marks = mergeMarks(marksOf(p.getString("log_$d", "")!!), decodeMarks(p.getString("marks_$d", "")!!))
