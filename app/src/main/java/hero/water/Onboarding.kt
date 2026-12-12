@@ -137,8 +137,8 @@ fun Onboarding(onDone: (Profile) -> Unit) {
                             Choice(g.label, null, s in answered && p.gender == g, i) { p = p.copy(gender = g); next() }
                         }
                     }
-                    Step.Weight -> WeightPage(p.weightKg, p.units == Units.FlOz, { p = p.copy(units = if (it) Units.FlOz else Units.Ml) }, next) { p = p.copy(weightKg = it) }
-                    Step.Mouthful -> MouthfulPage(p.units, next)
+                    Step.Weight -> WeightPage(p.weightKg, p.lb, { p = p.copy(lb = it) }, next) { p = p.copy(weightKg = it) }
+                    Step.Mouthful -> MouthfulPage(p.units, { p = p.copy(units = it) }, next)
                     Step.Activity -> Question("How active is a usual day?", "Sweat counts. More movement, more sips.", mascot = false) {
                         Activity.entries.forEachIndexed { i, a ->
                             Choice(a.label, a.note, s in answered && p.activity == a, i, cat = listOf(CatAnim.Sleep, CatAnim.Idle, CatAnim.Run)[i]) {
@@ -303,7 +303,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.BuddyPage(buddy: Budd
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.WeightPage(kg: Int, lb: Boolean, setLb: (Boolean) -> Unit, next: () -> Unit, set: (Int) -> Unit) { // lb also picks fl oz
+private fun androidx.compose.foundation.layout.ColumnScope.WeightPage(kg: Int, lb: Boolean, setLb: (Boolean) -> Unit, next: () -> Unit, set: (Int) -> Unit) {
     Title("What do you weigh?", "Drag the ruler. It's the biggest factor in your goal.")
     Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val shown = if (lb) (kg * 2.20462).roundToInt() else kg
@@ -383,9 +383,10 @@ private val MaterialTheme_label = androidx.compose.ui.text.TextStyle(fontFamily 
 
 /** Shown once, during setup: what a mouthful comes to, so amounts can be logged by feel. */
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.MouthfulPage(units: Units, next: () -> Unit) {
+private fun androidx.compose.foundation.layout.ColumnScope.MouthfulPage(units: Units, setUnits: (Units) -> Unit, next: () -> Unit) {
     Title("How big is a mouthful?", "So you can log without a measuring cup.")
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Segmented(Units.entries.map { it.label }, units.ordinal, Modifier.enter(1)) { setUnits(Units.entries[it]) }
         val (lead, size) = units.mouthful
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp).enter(2), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(lead, style = MaterialTheme.typography.titleLarge.copy(color = Muted))
@@ -476,7 +477,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.GoalPage(p: Profile, 
         burst++; jumping = true
     }
     LaunchedEffect(p.goalMl) { if (burst > 0) shown.animateTo(p.goalMl.toFloat(), spring(.8f, Spring.StiffnessMedium)) }
-    Title("Your daily goal", "Based on ${p.units.weight(p.weightKg)} · ${p.activity.label.lowercase()} · ${p.climate.label.lowercase()} weather")
+    Title("Your daily goal", "Based on ${p.weightUnit.weight(p.weightKg)} · ${p.activity.label.lowercase()} · ${p.climate.label.lowercase()} weather")
     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(verticalAlignment = Alignment.Bottom) {
             VesselArt(p.buddy, if (burst > 0) 1f else shown.value / p.goalMl, Modifier.sizeIn(maxWidth = 180.dp, maxHeight = 220.dp), slosh = burst)

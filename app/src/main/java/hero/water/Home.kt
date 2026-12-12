@@ -399,8 +399,10 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
             GoalSettings(p, onProfile)
             Text("Your buddy", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             Picks(Buddy.entries, p.buddy, { it.cat }) { onProfile(p.copy(buddy = it)) }
-            Text("Units", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            Text("Volume", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             Segmented(Units.entries.map { it.label }, p.units.ordinal) { onProfile(p.copy(units = Units.entries[it])) }
+            Text("Weight", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            Segmented(listOf("kg", "lb"), if (p.lb) 1 else 0) { onProfile(p.copy(lb = it == 1)) }
             Text("Your day", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             ScheduleEditor(p, onProfile)
             Text("Reminders", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))

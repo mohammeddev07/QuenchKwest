@@ -98,7 +98,10 @@ data class Profile(
     val goalMl: Int = suggestedGoal(Gender.Female, 65, Activity.Active, Climate.Mild),
     val reminders: Boolean = false,
     val units: Units = Units.Ml,
+    val lb: Boolean = false,
 )
+
+val Profile.weightUnit get() = if (lb) Units.FlOz else Units.Ml
 
 /** ~33 ml per kg, nudged for sex, activity and heat; rounded to 50 ml, clamped to a sane range. */
 fun suggestedGoal(gender: Gender, weightKg: Int, activity: Activity, climate: Climate): Int {
@@ -209,18 +212,22 @@ class Store(context: Context) {
 
     val onboarded get() = p.getBoolean("onboarded", false)
 
-    fun profile() = Profile(
-        buddy = Buddy.valueOf(p.getString("buddy", Buddy.Water.name)!!),
-        gender = Gender.valueOf(p.getString("gender", Gender.Female.name)!!),
-        weightKg = p.getInt("weight", 65),
-        activity = Activity.valueOf(p.getString("activity", Activity.Active.name)!!),
-        climate = Climate.valueOf(p.getString("climate", Climate.Mild.name)!!),
-        wake = LocalTime.ofSecondOfDay(p.getInt("wake", 7 * 3600).toLong()),
-        sleep = LocalTime.ofSecondOfDay(p.getInt("sleep", 23 * 3600).toLong()),
-        goalMl = p.getInt("goal", 2200),
-        reminders = p.getBoolean("reminders", false),
-        units = Units.entries.firstOrNull { it.name == p.getString("units", null) } ?: Units.Ml,
-    )
+    fun profile(): Profile {
+        val units = Units.entries.firstOrNull { it.name == p.getString("units", null) } ?: Units.Ml
+        return Profile(
+            buddy = Buddy.valueOf(p.getString("buddy", Buddy.Water.name)!!),
+            gender = Gender.valueOf(p.getString("gender", Gender.Female.name)!!),
+            weightKg = p.getInt("weight", 65),
+            activity = Activity.valueOf(p.getString("activity", Activity.Active.name)!!),
+            climate = Climate.valueOf(p.getString("climate", Climate.Mild.name)!!),
+            wake = LocalTime.ofSecondOfDay(p.getInt("wake", 7 * 3600).toLong()),
+            sleep = LocalTime.ofSecondOfDay(p.getInt("sleep", 23 * 3600).toLong()),
+            goalMl = p.getInt("goal", 2200),
+            reminders = p.getBoolean("reminders", false),
+            units = units,
+            lb = p.getBoolean("lb", units == Units.FlOz),
+        )
+    }
 
     /** [push] false when the change came from the cloud, so it isn't echoed back. */
     fun save(pr: Profile, at: Long = System.currentTimeMillis(), push: Boolean = true) {
@@ -230,7 +237,7 @@ class Store(context: Context) {
         .putString("buddy", pr.buddy.name).putString("gender", pr.gender.name).putInt("weight", pr.weightKg)
         .putString("activity", pr.activity.name).putString("climate", pr.climate.name)
         .putInt("wake", pr.wake.toSecondOfDay()).putInt("sleep", pr.sleep.toSecondOfDay())
-        .putInt("goal", pr.goalMl).putBoolean("reminders", pr.reminders).putString("units", pr.units.name)
+        .putInt("goal", pr.goalMl).putBoolean("reminders", pr.reminders).putString("units", pr.units.name).putBoolean("lb", pr.lb)
         .apply()
         Widget.refresh(app)
         if (push) changed?.invoke(null, emptyMap())
