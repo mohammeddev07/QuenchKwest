@@ -1,12 +1,37 @@
 package hero.water
 
 import java.time.LocalTime
+import java.time.LocalDate
+import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModelTest {
+    @Test fun drinkControlsRespectUnitsAndBounds() {
+        for (units in Units.entries) {
+            val low = units.snap(0f)
+            val high = units.snap(1000f)
+            assertEquals(low, units.stepDrink(low, -1))
+            assertEquals(high, units.stepDrink(high, 1))
+            for (preset in units.guide) {
+                assertEquals(preset, units.stepDrink(units.stepDrink(preset, 1), -1))
+            }
+        }
+        assertEquals(275, Units.Ml.stepDrink(250, 1))
+        assertEquals(Units.FlOz.toMl(9), Units.FlOz.stepDrink(Units.FlOz.usual, 1))
+    }
+
+    @Test fun monthNavigationKeepsADateInViewAndNeverSelectsTomorrow() {
+        val today = LocalDate.of(2024, 3, 5)
+        val january = LocalDate.of(2024, 1, 31)
+        val february = dateInMonth(january, YearMonth.of(2024, 2), today)
+        assertEquals(LocalDate.of(2024, 2, 29), february)
+        assertEquals(today, dateInMonth(february, YearMonth.from(today), today))
+        assertEquals(january.minusMonths(1), dateInMonth(january, YearMonth.of(2023, 12), today))
+    }
+
     @Test fun goal() {
         assertEquals(2150, suggestedGoal(Gender.Other, 65, Activity.Chill, Climate.Cold))
         assertEquals(1200, suggestedGoal(Gender.Female, 30, Activity.Chill, Climate.Cold))

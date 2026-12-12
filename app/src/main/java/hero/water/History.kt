@@ -1,5 +1,10 @@
 package hero.water
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.selected
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
@@ -40,7 +45,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.TextButton
@@ -75,7 +79,7 @@ import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Locale
+import androidx.compose.ui.platform.LocalConfiguration
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -85,19 +89,22 @@ fun fillColor(b: Buddy) = if (b == Buddy.Milk) b.accent else b.liquid
 fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChanged: () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val today = LocalDate.now()
-    var month by remember { mutableStateOf(YearMonth.from(today)) }
-    var selected by remember { mutableStateOf(today) }
-    val first = history.keys.minOrNull()?.let(YearMonth::from) ?: YearMonth.from(today)
+    var selected by rememberSaveable { mutableStateOf(today) }
+    val month = YearMonth.from(selected)
+    fun moveMonth(delta: Long) {
+        selected = dateInMonth(selected, month.plusMonths(delta), today)
+    }
     var rev by remember { mutableIntStateOf(0) }
-    var editing by remember { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
-    var adding by remember { mutableStateOf<LocalDate?>(null) }
+    var editing by rememberSaveable { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
+    var adding by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    fun change(d: LocalDate, old: Entry?, new: Entry?, goal: Int = store.goalOn(d)) {
+    fun change(d: LocalDate, old: Entry?, new: Entry?, goal: Int = store.goalOn(d)): List<Entry> {
         val capped = if (new != null && d == LocalDate.now()) new.copy(at = minOf(new.at, LocalTime.now().withNano(0))) else new
-        store.change(d, old, capped, goal)
+        val result = store.change(d, old, capped, goal)
         rev++; onChanged()
+        return result
     }
     fun delete(d: LocalDate, e: Entry) {
         val goal = store.goalOn(d)
@@ -110,51 +117,61 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
     }
 
     Surface(Modifier.fillMaxSize(), color = Cream) {
-        Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(bottom = 24.dp)) {
-            Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton("Back", onBack) { Chevron(left = true) }
-                Text("History", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            }
-            StreakCard(p, history.keys, today, Modifier.padding(horizontal = 20.dp).enter(0))
-            Spacer(Modifier.height(16.dp))
-            Card(Modifier.enter(1)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton("Previous month", { month = month.minusMonths(1) }, enabled = month > first) { Chevron(left = true) }
-                    AnimatedContent(month, Modifier.weight(1f), transitionSpec = {
-                        val dir = if (targetState > initialState) 1 else -1
-                        (slideInVertically { dir * it } + fadeIn()) togetherWith (slideOutVertically { -dir * it } + fadeOut())
-                    }, label = "monthTitle") {
-                        Text(it.format(DateTimeFormatter.ofPattern("MMMM yyyy")), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    }
-                    IconButton("Next month", { month = month.plusMonths(1) }, enabled = month < YearMonth.from(today)) { Chevron(left = false) }
+        Box(contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton("Back", onBack) { Chevron(left = true) }
+                    Text("History", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 }
-                Spacer(Modifier.height(8.dp))
-                AnimatedContent(month, transitionSpec = {
-                    val dir = if (targetState > initialState) 1 else -1
-                    (slideInHorizontally(tween(320)) { dir * it / 2 } + fadeIn(tween(240))) togetherWith (slideOutHorizontally(tween(320)) { -dir * it / 2 } + fadeOut(tween(160)))
-                }, label = "month") { m -> MonthGrid(p, m, history, today, selected) { selected = it } }
-                Spacer(Modifier.height(12.dp))
-                MonthStats(month, history, p.units)
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                    StreakCard(p, history.keys, today, Modifier.padding(horizontal = 20.dp).enter(0))
+                    Spacer(Modifier.height(16.dp))
+                    Card(Modifier.enter(1)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton("Previous month", { moveMonth(-1) }) { Chevron(left = true) }
+                            AnimatedContent(month, Modifier.weight(1f), transitionSpec = {
+                                val dir = if (targetState > initialState) 1 else -1
+                                (slideInVertically { dir * it } + fadeIn()) togetherWith (slideOutVertically { -dir * it } + fadeOut())
+                            }, label = "monthTitle") {
+                                Text(it.format(DateTimeFormatter.ofPattern("MMMM yyyy")), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                            }
+                            IconButton("Next month", { moveMonth(1) }, enabled = month < YearMonth.from(today)) { Chevron(left = false) }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        AnimatedContent(month, transitionSpec = {
+                            val dir = if (targetState > initialState) 1 else -1
+                            (slideInHorizontally(tween(320)) { dir * it / 2 } + fadeIn(tween(240))) togetherWith (slideOutHorizontally(tween(320)) { -dir * it / 2 } + fadeOut(tween(160)))
+                        }, label = "month") { m -> MonthGrid(p, m, history, today, selected) { selected = it } }
+                        Spacer(Modifier.height(12.dp))
+                        MonthStats(month, history, p.units)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    AnimatedContent(selected, transitionSpec = { (fadeIn(tween(220)) + slideInVertically { it / 6 }) togetherWith fadeOut(tween(120)) }, label = "day") { d ->
+                        DayDetail(p, d, history[d], remember(d, history, rev) { store.day(d) }, onAdd = { adding = d }) { editing = d to it }
+                    }
+                }
+                LogFeedback(snack)
             }
-            Spacer(Modifier.height(16.dp))
-            AnimatedContent(selected, transitionSpec = { (fadeIn(tween(220)) + slideInVertically { it / 6 }) togetherWith fadeOut(tween(120)) }, label = "day") { d ->
-                DayDetail(p, d, history[d], remember(d, history, rev) { store.day(d) }, onAdd = { adding = d }) { editing = d to it }
-            }
-        }
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
     }
 
     adding?.let { d ->
         val (drink, ml) = store.last
         val now = if (d == today) LocalTime.now().withNano(0) else LocalTime.NOON
-        DrinkSheet(p.units, drink, ml, now, onDismiss = { adding = null }, onDelete = null) { k, amount, at ->
-            adding = null; change(d, null, Entry(at ?: now, k, amount))
+        DrinkSheet(p.units, drink, ml, now, date = d, onDismiss = { adding = null }, onDelete = null) { k, amount, at ->
+            adding = null
+            val entry = Entry(at ?: now, k, amount)
+            val added = change(d, null, entry).first { it.id == entry.id }
+            scope.launch {
+                snack.currentSnackbarData?.dismiss()
+                val message = "Added ${p.units.format(amount)} ${k.label.lowercase()} on ${d.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                if (snack.showSnackbar(message, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
+                    change(d, added, null)
+            }
         }
     }
     editing?.let { (d, old) ->
-        DrinkSheet(p.units, old.drink, old.ml, old.at, onDismiss = { editing = null }, onDelete = { editing = null; delete(d, old) }) { k, amount, at ->
+        DrinkSheet(p.units, old.drink, old.ml, old.at, date = d, onDismiss = { editing = null }, onDelete = { editing = null; delete(d, old) }) { k, amount, at ->
             editing = null; change(d, old, Entry(at ?: old.at, k, amount))
         }
     }
@@ -208,7 +225,7 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        RollingNumber(streak, MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 50.sp, color = Color(0xFFE8590C)))
+                        RollingNumber(streak, MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 50.sp, color = Color(0xFF993C08)))
                         Text(" day streak", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
                     }
                     Text(
@@ -231,11 +248,11 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
                     val d = monday.plusDays(i.toLong())
                     val on = d in logged
                     val s by animateFloatAsState(if (on) 1f else .0f, spring(.45f, Spring.StiffnessLow), label = "tick")
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(d.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), style = MaterialTheme.typography.labelMedium.copy(color = if (d == today) Ink else Muted))
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(d.dayOfWeek.getDisplayName(TextStyle.NARROW, LocalConfiguration.current.locales[0]), style = MaterialTheme.typography.labelMedium.copy(color = if (d == today) Ink else Muted))
                         Spacer(Modifier.height(6.dp))
                         Box(Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = if (d > today) .4f else 1f))
-                            .then(if (d == today) Modifier.border(2.dp, Color(0xFFE8590C), CircleShape) else Modifier), contentAlignment = Alignment.Center) {
+                            .then(if (d == today) Modifier.border(2.dp, Color(0xFF993C08), CircleShape) else Modifier), contentAlignment = Alignment.Center) {
                             Box(Modifier.size(34.dp * s).clip(CircleShape).background(Color(0xFFFF8A3D)))
                             if (on) Canvas(Modifier.size(14.dp)) {
                                 val w = size.width
@@ -286,7 +303,7 @@ private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth()) {
             DayOfWeek.entries.forEach {
-                Text(it.getDisplayName(TextStyle.NARROW, Locale.getDefault()), Modifier.weight(1f), textAlign = TextAlign.Center,
+                Text(it.getDisplayName(TextStyle.NARROW, LocalConfiguration.current.locales[0]), Modifier.weight(1f), textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelMedium.copy(color = Muted))
             }
         }
@@ -313,20 +330,20 @@ private fun DayCell(d: LocalDate, stat: DayStat?, units: Units, liquid: Color, a
     val ring by animateDpAsState(if (isSelected) 2.5.dp else 0.dp, spring(.5f), label = "ring")
     Box(Modifier.fillMaxSize().padding(3.dp).clip(CircleShape)
         .clickable(enabled = !future, onClick = onClick)
-        .semantics { contentDescription = "${d.format(DateTimeFormatter.ofPattern("MMMM d"))}: ${units.format(stat?.ml ?: 0)}" },
+        .semantics { selected = isSelected; contentDescription = "${d.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))}: ${units.format(stat?.ml ?: 0)}" },
         contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2
             drawCircle(if (future) Color(0xFFF7F3EC) else Color(0xFFF1EADF), r)
             if (fill > 0f) clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset.Zero, size)) }) {
-                drawRect(liquid.copy(alpha = .9f), Offset(0f, size.height * (1 - fill)), Size(size.width, size.height * fill))
+                drawRect(liquid.copy(alpha = .28f), Offset(0f, size.height * (1 - fill)), Size(size.width, size.height * fill))
             }
             if (stat?.hit == true) drawCircle(Color(0xFFFFC44D), r - 1.5.dp.toPx(), style = Stroke(3.dp.toPx()))
             if (isToday) drawCircle(accent, r - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
             if (ring > 0.dp) drawCircle(Ink, r - ring.toPx() / 2, style = Stroke(ring.toPx()))
         }
         Text("${d.dayOfMonth}", style = MaterialTheme.typography.labelMedium.copy(
-            fontSize = 14.sp, color = when { future -> Muted.copy(alpha = .5f); fill > .55f -> Color.White; else -> Ink }))
+            fontSize = 14.sp, color = when { future -> Muted.copy(alpha = .5f); else -> Ink }))
     }
 }
 
@@ -371,10 +388,13 @@ private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<En
                     Droplet(e.drink.color, Modifier.height(16.dp))
                 }
                 Spacer(Modifier.width(12.dp))
-                Text("${e.drink.label} · ${p.units.format(e.ml)}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Text(e.at.format(timeFmt), style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.weight(1f)) {
+                    Text("${e.drink.label} · ${p.units.format(e.ml)}", style = MaterialTheme.typography.titleMedium)
+                    Text(e.at.format(timeFmt) + if (e.drink.hydration < 1f) " · counts ${p.units.format(e.effectiveMl)}" else "",
+                        style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
-        TextButton(onAdd, Modifier.fillMaxWidth()) { Text("+ Add drink", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary)) }
+        TextButton(onAdd, Modifier.fillMaxWidth()) { Text("+ Add drink for ${d.format(DateTimeFormatter.ofPattern("MMM d"))}", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary)) }
     }
 }

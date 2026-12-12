@@ -90,16 +90,15 @@ val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 @Composable
 fun Onboarding(onDone: (Profile) -> Unit) {
     var step by rememberSaveable { mutableStateOf(Step.Welcome) }
-    var p by remember { mutableStateOf(Profile()) }
-    var goalTouched by remember { mutableStateOf(false) }
-    var answered by remember { mutableStateOf(setOf<Step>()) }
+    var p by rememberSaveable { mutableStateOf(Profile()) }
+    var goalTouched by rememberSaveable { mutableStateOf(false) }
+    var answered by rememberSaveable { mutableStateOf(setOf<Step>()) }
     fun go(to: Step) {
         if (to == Step.Goal && !goalTouched) p = p.copy(goalMl = suggestedGoal(p.gender, p.weightKg, p.activity, p.climate))
         answered += step
         step = to
     }
     BackHandler(step != Step.Welcome) { step = Step.entries[step.ordinal - 1] }
-    val next = { go(Step.entries[step.ordinal + 1]) }
 
     HeroTheme(p.buddy) { Column(Modifier.fillMaxSize().systemBarsPadding()) {
         val showBar = step != Step.Welcome && step != Step.Ready
@@ -116,7 +115,7 @@ fun Onboarding(onDone: (Profile) -> Unit) {
             }
             if (showBar) {
                 val progress by animateFloatAsState(step.ordinal / (Step.entries.size - 2f), spring(.8f, Spring.StiffnessLow), label = "progress")
-                Box(Modifier.weight(1f).padding(end = 56.dp).height(8.dp).clip(CircleShape).background(Line)) {
+                Box(Modifier.weight(1f).semantics { contentDescription = "Step ${step.ordinal} of ${Step.entries.size - 2}" }.padding(end = 56.dp).height(8.dp).clip(CircleShape).background(Line)) {
                     Box(Modifier.fillMaxWidth(progress).height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
                 }
             }
@@ -127,6 +126,7 @@ fun Onboarding(onDone: (Profile) -> Unit) {
             (slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { dir * it / 3 } + fadeIn(tween(300, 90))) togetherWith
                 (slideOutHorizontally(tween(420, easing = FastOutSlowInEasing)) { -dir * it / 3 } + fadeOut(tween(160)))
         }, label = "step") { s ->
+            val next = { if (step == s) go(Step.entries[s.ordinal + 1]) }
             Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
                 when (s) {
                     Step.Welcome -> Welcome(next)
@@ -321,13 +321,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.WeightPage(kg: Int, l
 @Composable
 fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
-    BoxWithConstraints(modifier.width(180.dp).height(44.dp).clip(CircleShape).background(Line)) {
+    BoxWithConstraints(modifier.width(180.dp).height(48.dp).clip(CircleShape).background(Line)) {
         val w = maxWidth / options.size
         val x by animateDpAsState(w * selected, spring(.7f, Spring.StiffnessMediumLow), label = "seg")
-        Box(Modifier.offset(x = x).width(w).height(44.dp).padding(4.dp).clip(CircleShape).background(Color.White))
+        Box(Modifier.offset(x = x).width(w).height(48.dp).padding(4.dp).clip(CircleShape).background(Color.White))
         Row {
             options.forEachIndexed { i, o ->
-                Surface(onClick = { onSelect(i) }, color = Color.Transparent, modifier = Modifier.width(w).height(44.dp)) {
+                Surface(selected = selected == i, onClick = { onSelect(i) }, color = Color.Transparent, modifier = Modifier.width(w).height(48.dp)) {
                     Box(contentAlignment = Alignment.Center) { Text(o, style = MaterialTheme.typography.labelLarge.copy(color = if (i == selected) accent else Muted)) }
                 }
             }
