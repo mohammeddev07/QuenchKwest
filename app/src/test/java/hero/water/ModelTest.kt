@@ -224,4 +224,71 @@ class ModelTest {
         assertEquals(listOf("5 fl oz = 6", "8 fl oz = 9", "16 fl oz = 19"), guide(Units.FlOz))
         assertEquals("About" to "25 ml", Units.Ml.mouthful); assertEquals("Just under" to "1 fl oz", Units.FlOz.mouthful)
     }
+
+    @Test fun inkSpreadCoversFarthestCornerAndWobblesMidTransition() {
+        assertFalse(Profile().dark)
+        val size = androidx.compose.ui.geometry.Size(1000f, 2000f)
+        val origin = androidx.compose.ui.geometry.Offset(900f, 100f)
+        val maxR = inkMaxRadius(origin, size)
+        assertEquals(kotlin.math.hypot(900f, 1900f), maxR, 1e-2f)
+        assertEquals(0f, inkRadiusAt(0f, 0f, 0f, 0.7f), 1e-4f)
+        val samples = (0 until 36).map { inkRadiusAt(it * 0.1745f, 500f, 0.5f, 0.7f) }
+        assertTrue(samples.min() < 495f && samples.max() > 505f)
+        assertTrue(samples.all { it > 0f })
+        assertEquals(maxR, inkRadiusAt(1.23f, maxR, 1f, 0.7f), 1e-2f)
+    }
+
+    @Test fun microInteractionPhysicsHelpers() {
+        val center = magneticOffset(androidx.compose.ui.geometry.Offset(100f, 50f), androidx.compose.ui.unit.IntSize(200, 100), 10f)
+        assertEquals(0f, center.x, 1e-4f)
+        assertEquals(0f, center.y, 1e-4f)
+        val rightEdge = magneticOffset(androidx.compose.ui.geometry.Offset(200f, 100f), androidx.compose.ui.unit.IntSize(200, 100), 10f)
+        assertEquals(10f, rightEdge.x, 1e-4f)
+        assertEquals(6.5f, rightEdge.y, 1e-4f)
+
+        assertTrue(velocitySpinDegrees(1000f) > velocitySpinDegrees(200f))
+        assertEquals(-42f, velocitySpinDegrees(-10_000f), 1e-4f)
+        assertEquals(42f, velocitySpinDegrees(10_000f), 1e-4f)
+
+        val leftY = liquidSloshWaveY(0f, 50f, 20f, 0f, 0f)
+        val rightY = liquidSloshWaveY(1f, 50f, 20f, 0f, 0f)
+        assertEquals(40f, leftY, 1e-4f)
+        assertEquals(60f, rightY, 1e-4f)
+
+        val (offsetAbove, pivotAbove) = originTransform(
+            androidx.compose.ui.geometry.Rect(40f, 1700f, 240f, 1820f),
+            androidx.compose.ui.unit.IntSize(400, 300),
+            androidx.compose.ui.unit.IntSize(1080, 2000),
+        )
+        assertTrue(offsetAbove.y < 1700)
+        assertEquals(1f, pivotAbove.pivotFractionY, 1e-4f)
+    }
+
+    @Test fun motionCraftHelpers() {
+        val scrambled = decodeFrame("Good morning", 0.25f, 3)
+        assertEquals("Good morning".length, scrambled.length)
+        assertTrue(scrambled.startsWith("Goo"))
+        assertEquals("Good morning", decodeFrame("Good morning", 1f, 3))
+
+        val (cStart, tStart) = checkmarkPhases(0.275f)
+        assertEquals(0.5f, cStart, 1e-3f)
+        assertEquals(0f, tStart, 1e-3f)
+        val (cEnd, tEnd) = checkmarkPhases(1f)
+        assertEquals(1f, cEnd, 1e-3f)
+        assertEquals(1f, tEnd, 1e-3f)
+
+        val (centerScale, centerBlur, centerAlpha) = carouselDepthMetrics(0f)
+        val (sideScale, sideBlur, sideAlpha) = carouselDepthMetrics(1f)
+        assertEquals(1f, centerScale, 1e-4f)
+        assertEquals(0f, centerBlur, 1e-4f)
+        assertEquals(1f, centerAlpha, 1e-4f)
+        assertTrue(sideScale < centerScale && sideBlur > 0f && sideAlpha < centerAlpha)
+
+        val stack = ToastStackState()
+        val id1 = stack.show("First")
+        val id2 = stack.show("Second")
+        assertEquals(listOf(id2, id1), stack.items.map { it.id })
+        stack.dismiss(id2)
+        assertEquals(listOf(id1), stack.items.map { it.id })
+    }
 }

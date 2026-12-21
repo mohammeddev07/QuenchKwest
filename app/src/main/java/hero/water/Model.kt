@@ -88,6 +88,7 @@ data class Profile(
     val reminders: Boolean = false,
     val units: Units = Units.Ml,
     val lb: Boolean = false,
+    val dark: Boolean = false,
 ) : java.io.Serializable
 
 val Profile.weightUnit get() = if (lb) Units.FlOz else Units.Ml
@@ -199,6 +200,7 @@ class Store(context: Context) {
             reminders = p.getBoolean("reminders", false),
             units = units,
             lb = p.getBoolean("lb", units == Units.FlOz),
+            dark = p.getBoolean("dark", false),
         )
     }
 
@@ -210,7 +212,7 @@ class Store(context: Context) {
         .putString("buddy", pr.buddy.name).putString("gender", pr.gender.name).putInt("weight", pr.weightKg)
         .putString("activity", pr.activity.name).putString("climate", pr.climate.name)
         .putInt("wake", pr.wake.toSecondOfDay()).putInt("sleep", pr.sleep.toSecondOfDay())
-        .putInt("goal", pr.goalMl).putBoolean("reminders", pr.reminders).putString("units", pr.units.name).putBoolean("lb", pr.lb)
+        .putInt("goal", pr.goalMl).putBoolean("reminders", pr.reminders).putString("units", pr.units.name).putBoolean("lb", pr.lb).putBoolean("dark", pr.dark)
         .apply()
         Widget.refresh(app)
         if (prior.reminders != pr.reminders || prior.wake != pr.wake || prior.sleep != pr.sleep ||
