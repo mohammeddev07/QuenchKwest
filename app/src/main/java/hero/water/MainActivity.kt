@@ -27,9 +27,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,12 +75,20 @@ class MainActivity : ComponentActivity() {
                 if (p.goalMl != profile?.goalMl && store.today().isNotEmpty()) store.putDay(today, store.rawDay(today).first, p.goalMl)
                 profile = p
             }
-            HeroTheme(profile?.buddy ?: Buddy.Water) {
-                Surface(color = Cream) {
-                    AnimatedContent(profile, transitionSpec = {
-                        (fadeIn(tween(500, 200)) + scaleIn(tween(500, 200), .94f)) togetherWith fadeOut(tween(250))
-                    }, contentKey = { it == null }, label = "root") { p ->
-                        if (p == null) Onboarding(::update) else Home(p, store, ::update)
+            val dark = profile?.dark ?: false
+            LaunchedEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                enableEdgeToEdge(style, style)
+            }
+            InkRevealHost(dark, onToggle = { nextDark -> profile?.let { update(it.copy(dark = nextDark)) } }) { toggleTheme ->
+                HeroTheme(profile?.buddy ?: Buddy.Water, dark) {
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        AnimatedContent(profile, transitionSpec = {
+                            (fadeIn(tween(500, 200)) + scaleIn(tween(500, 200), .94f)) togetherWith fadeOut(tween(250))
+                        }, contentKey = { it == null }, label = "root") { p ->
+                            if (p == null) Onboarding(::update) else Home(p, store, ::update, toggleTheme)
+                        }
                     }
                 }
             }
@@ -91,35 +102,75 @@ val Ink = Color(0xFF1E2A3B)
 val Muted = Color(0xFF525F73)
 val Line = Color(0xFFEADFCF)
 
+val NightBg = Color(0xFF12161F)
+val NightSurface = Color(0xFF1B2230)
+val NightSurfaceVariant = Color(0xFF252E40)
+val NightInk = Color(0xFFF5EFE6)
+val NightMuted = Color(0xFF9AA5B8)
+val NightLine = Color(0xFF2E384B)
+
+val LocalDarkTheme = compositionLocalOf { false }
+
 private fun outfit(w: Int) = Font(R.font.outfit, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 val Outfit = FontFamily(outfit(400), outfit(500), outfit(600), outfit(700), outfit(800))
 
 @Composable
-fun HeroTheme(buddy: Buddy, content: @Composable () -> Unit) {
-    val t = TextStyle(fontFamily = Outfit, color = Ink)
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = when (buddy) {
-                Buddy.Water -> Color(0xFF1161B5)
-                Buddy.Milk -> Color(0xFF435F90)
-                Buddy.Coffee -> Color(0xFF85491F)
-                Buddy.Cola -> Color(0xFFAD3420)
-            }, onPrimary = Color.White, inversePrimary = androidx.compose.ui.graphics.lerp(buddy.accent, Color.White, .45f),
-            secondaryContainer = Line, background = Cream, surface = Color.White,
-            onSurface = Ink, onBackground = Ink, surfaceVariant = Color(0xFFF6EEE2), outline = Line,
-        ),
-        typography = Typography(
-            displayLarge = t.copy(fontSize = 64.sp, fontWeight = FontWeight(800), letterSpacing = (-1.5).sp, lineHeight = 66.sp),
-            headlineLarge = t.copy(fontSize = 32.sp, fontWeight = FontWeight(700), letterSpacing = (-.5).sp, lineHeight = 38.sp),
-            titleLarge = t.copy(fontSize = 22.sp, fontWeight = FontWeight(700), lineHeight = 28.sp),
-            titleMedium = t.copy(fontSize = 17.sp, fontWeight = FontWeight(600), lineHeight = 22.sp),
-            bodyLarge = t.copy(fontSize = 17.sp, fontWeight = FontWeight(400), lineHeight = 24.sp, color = Muted),
-            bodyMedium = t.copy(fontSize = 15.sp, fontWeight = FontWeight(400), lineHeight = 21.sp, color = Muted),
-            labelLarge = t.copy(fontSize = 17.sp, fontWeight = FontWeight(700), color = Color.Unspecified),
-            labelMedium = t.copy(fontSize = 13.sp, fontWeight = FontWeight(600), letterSpacing = .4.sp),
-        ),
-        content = content,
+fun HeroTheme(buddy: Buddy, dark: Boolean = LocalDarkTheme.current, content: @Composable () -> Unit) {
+    val onSurface = if (dark) NightInk else Ink
+    val muted = if (dark) NightMuted else Muted
+    val t = TextStyle(fontFamily = Outfit, color = onSurface)
+    val colors = if (dark) darkColorScheme(
+        primary = when (buddy) {
+            Buddy.Water -> Color(0xFF6BB8FF)
+            Buddy.Milk -> Color(0xFF93B4E8)
+            Buddy.Coffee -> Color(0xFFE29D67)
+            Buddy.Cola -> Color(0xFFFF7A61)
+        },
+        onPrimary = when (buddy) {
+            Buddy.Water -> Color(0xFF0A1F38)
+            Buddy.Milk -> Color(0xFF0F1D33)
+            Buddy.Coffee -> Color(0xFF2C1506)
+            Buddy.Cola -> Color(0xFF330C06)
+        },
+        inversePrimary = when (buddy) {
+            Buddy.Water -> Color(0xFF1161B5)
+            Buddy.Milk -> Color(0xFF435F90)
+            Buddy.Coffee -> Color(0xFF85491F)
+            Buddy.Cola -> Color(0xFFAD3420)
+        },
+        secondaryContainer = NightLine, background = NightBg, surface = NightSurface,
+        onSurface = NightInk, onBackground = NightInk, onSurfaceVariant = NightMuted,
+        surfaceVariant = NightSurfaceVariant, outline = NightLine,
+        inverseSurface = Color(0xFFF5EFE6), inverseOnSurface = Ink,
+    ) else lightColorScheme(
+        primary = when (buddy) {
+            Buddy.Water -> Color(0xFF1161B5)
+            Buddy.Milk -> Color(0xFF435F90)
+            Buddy.Coffee -> Color(0xFF85491F)
+            Buddy.Cola -> Color(0xFFAD3420)
+        },
+        onPrimary = Color.White, inversePrimary = Color(0xFFACD9FF),
+        secondaryContainer = Line, background = Cream, surface = Color.White,
+        onSurface = Ink, onBackground = Ink, onSurfaceVariant = Muted,
+        surfaceVariant = Color(0xFFF6EEE2), outline = Line,
+        inverseSurface = Ink, inverseOnSurface = Color.White,
     )
+    CompositionLocalProvider(LocalDarkTheme provides dark) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = Typography(
+                displayLarge = t.copy(fontSize = 64.sp, fontWeight = FontWeight(800), letterSpacing = (-1.5).sp, lineHeight = 66.sp),
+                headlineLarge = t.copy(fontSize = 32.sp, fontWeight = FontWeight(700), letterSpacing = (-.5).sp, lineHeight = 38.sp),
+                titleLarge = t.copy(fontSize = 22.sp, fontWeight = FontWeight(700), lineHeight = 28.sp),
+                titleMedium = t.copy(fontSize = 17.sp, fontWeight = FontWeight(600), lineHeight = 22.sp),
+                bodyLarge = t.copy(fontSize = 17.sp, fontWeight = FontWeight(400), lineHeight = 24.sp, color = muted),
+                bodyMedium = t.copy(fontSize = 15.sp, fontWeight = FontWeight(400), lineHeight = 21.sp, color = muted),
+                labelLarge = t.copy(fontSize = 17.sp, fontWeight = FontWeight(700), color = Color.Unspecified),
+                labelMedium = t.copy(fontSize = 13.sp, fontWeight = FontWeight(600), letterSpacing = .4.sp),
+            ),
+            content = content,
+        )
+    }
 }
 
 
@@ -139,14 +190,7 @@ fun rememberSquish(): Pair<MutableInteractionSource, Float> {
 
 @Composable
 fun BigButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    val (src, s) = rememberSquish()
-    val haptic = LocalHapticFeedback.current
-    Button(
-        onClick = { haptic.performHapticFeedback(HapticFeedbackType.Confirm); onClick() },
-        modifier.fillMaxWidth().heightIn(min = 60.dp).scale(s), enabled = enabled, interactionSource = src,
-        shape = RoundedCornerShape(30.dp), contentPadding = PaddingValues(horizontal = 24.dp),
-        colors = ButtonDefaults.buttonColors(disabledContainerColor = Line, disabledContentColor = Muted),
-    ) { Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge) }
+    MagneticButton(text = text, modifier = modifier, enabled = enabled, onClick = onClick)
 }
 
 @Composable
@@ -154,11 +198,12 @@ fun OptionCard(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modi
     val (src, s) = rememberSquish()
     val accent = MaterialTheme.colorScheme.primary
     val haptic = LocalHapticFeedback.current
+    val dark = LocalDarkTheme.current
     Surface(
         onClick = { haptic.performHapticFeedback(HapticFeedbackType.SegmentTick); onClick() },
         modifier = modifier.scale(s), interactionSource = src, shape = RoundedCornerShape(24.dp),
-        color = if (selected) accent.copy(alpha = .08f) else Color.White,
-        border = BorderStroke(if (selected) 2.5.dp else 1.dp, if (selected) accent else Line),
-        shadowElevation = if (selected) 0.dp else 1.dp,
+        color = if (selected) accent.copy(alpha = if (dark) .16f else .08f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (selected) 2.5.dp else 1.dp, if (selected) accent else MaterialTheme.colorScheme.outline),
+        shadowElevation = if (selected || dark) 0.dp else 1.dp,
     ) { content() }
 }

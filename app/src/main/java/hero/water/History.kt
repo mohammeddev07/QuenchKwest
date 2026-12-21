@@ -116,7 +116,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
         }
     }
 
-    Surface(Modifier.fillMaxSize(), color = Cream) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -179,14 +179,14 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
 
 @Composable
 private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
-    Surface(modifier.padding(horizontal = 20.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = Color.White, border = BorderStroke(1.dp, Line)) {
+    Surface(modifier.padding(horizontal = 20.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
         Column(Modifier.padding(16.dp)) { content() }
     }
 
 @Composable
-fun IconButton(desc: String, onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
+fun IconButton(desc: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) {
     val (src, s) = rememberSquish()
-    Surface(onClick, Modifier.size(48.dp).semantics { contentDescription = desc }, enabled = enabled, shape = CircleShape,
+    Surface(onClick, modifier.size(48.dp).semantics { contentDescription = desc }, enabled = enabled, shape = CircleShape,
         color = Color.Transparent, interactionSource = src) {
         Box(Modifier.padding(15.dp).fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (enabled) 1f else .25f }) { content() }
@@ -195,17 +195,20 @@ fun IconButton(desc: String, onClick: () -> Unit, enabled: Boolean = true, conte
 }
 
 @Composable
-fun ShareGlyph(modifier: Modifier) = Canvas(modifier) {
-    val w = size.width; val sw = 2.dp.toPx()
-    drawLine(Ink, Offset(w / 2, w * .62f), Offset(w / 2, 0f), sw, StrokeCap.Round)
-    drawLine(Ink, Offset(w / 2, 0f), Offset(w * .22f, w * .28f), sw, StrokeCap.Round)
-    drawLine(Ink, Offset(w / 2, 0f), Offset(w * .78f, w * .28f), sw, StrokeCap.Round)
-    drawPath(Path().apply { moveTo(w * .08f, w * .5f); lineTo(w * .08f, w); lineTo(w * .92f, w); lineTo(w * .92f, w * .5f) },
-        Ink, style = Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+fun ShareGlyph(modifier: Modifier) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    Canvas(modifier) {
+        val w = size.width; val sw = 2.dp.toPx()
+        drawLine(ink, Offset(w / 2, w * .62f), Offset(w / 2, 0f), sw, StrokeCap.Round)
+        drawLine(ink, Offset(w / 2, 0f), Offset(w * .22f, w * .28f), sw, StrokeCap.Round)
+        drawLine(ink, Offset(w / 2, 0f), Offset(w * .78f, w * .28f), sw, StrokeCap.Round)
+        drawPath(Path().apply { moveTo(w * .08f, w * .5f); lineTo(w * .08f, w); lineTo(w * .92f, w); lineTo(w * .92f, w * .5f) },
+            ink, style = Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    }
 }
 
 @Composable
-fun Chevron(left: Boolean, color: Color = Ink) = Canvas(Modifier.fillMaxSize().padding(horizontal = 2.dp)) {
+fun Chevron(left: Boolean, color: Color = MaterialTheme.colorScheme.onSurface) = Canvas(Modifier.fillMaxSize().padding(horizontal = 2.dp)) {
     val w = size.width; val h = size.height
     val a = if (left) .7f else .3f; val b = if (left) .3f else .7f
     drawLine(color, Offset(w * a, 0f), Offset(w * b, h / 2), 2.5.dp.toPx(), StrokeCap.Round)
@@ -218,14 +221,19 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
     val streak = currentStreak(logged, today)
     val best = bestStreak(logged)
     val doneToday = today in logged
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = Color(0xFFFFE9D6)) {
+    val dark = LocalDarkTheme.current
+    val warmBg = if (dark) Color(0xFF2E1E14) else Color(0xFFFFE9D6)
+    val warmInk = if (dark) Color(0xFFFFA85C) else Color(0xFF993C08)
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = warmBg) {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Flame(lit = doneToday || streak > 0, Modifier.size(56.dp))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        RollingNumber(streak, MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 50.sp, color = Color(0xFF993C08)))
+                        RollingNumber(streak, MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 50.sp, color = warmInk))
                         Text(" day streak", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
                     }
                     Text(
@@ -238,7 +246,7 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("$best", style = MaterialTheme.typography.titleLarge)
-                    Text("best", style = MaterialTheme.typography.labelMedium.copy(color = Muted))
+                    Text("best", style = MaterialTheme.typography.labelMedium.copy(color = muted))
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -249,16 +257,12 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
                     val on = d in logged
                     val s by animateFloatAsState(if (on) 1f else .0f, spring(.45f, Spring.StiffnessLow), label = "tick")
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(d.dayOfWeek.getDisplayName(TextStyle.NARROW, LocalConfiguration.current.locales[0]), style = MaterialTheme.typography.labelMedium.copy(color = if (d == today) Ink else Muted))
+                        Text(d.dayOfWeek.getDisplayName(TextStyle.NARROW, LocalConfiguration.current.locales[0]), style = MaterialTheme.typography.labelMedium.copy(color = if (d == today) onSurface else muted))
                         Spacer(Modifier.height(6.dp))
-                        Box(Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = if (d > today) .4f else 1f))
-                            .then(if (d == today) Modifier.border(2.dp, Color(0xFF993C08), CircleShape) else Modifier), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = if (d > today) .4f else 1f))
+                            .then(if (d == today) Modifier.border(2.dp, warmInk, CircleShape) else Modifier), contentAlignment = Alignment.Center) {
                             Box(Modifier.size(34.dp * s).clip(CircleShape).background(Color(0xFFFF8A3D)))
-                            if (on) Canvas(Modifier.size(14.dp)) {
-                                val w = size.width
-                                drawPath(Path().apply { moveTo(w * .1f, w * .55f); lineTo(w * .4f, w * .82f); lineTo(w * .92f, w * .2f) },
-                                    Color.White, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
-                            }
+                            if (on) CheckmarkDraw(visible = true, color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
                     }
                 }
@@ -269,6 +273,7 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
 
 @Composable
 fun Flame(lit: Boolean, modifier: Modifier) {
+    val dark = LocalDarkTheme.current
     val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "flame")
     val f by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "f")
     Canvas(modifier.aspectRatio(.8f)) {
@@ -284,17 +289,13 @@ fun Flame(lit: Boolean, modifier: Modifier) {
             }, color)
         }
         if (lit) { flame(1f, Color(0xFFFF6A1A)); flame(.68f + f * .04f, Color(0xFFFFA23A)); flame(.38f, Color(0xFFFFE08A)) }
+        else if (dark) { flame(1f, Color(0xFF3A4354)); flame(.55f, Color(0xFF2B3342)) }
         else { flame(1f, Color(0xFFD9D2C7)); flame(.55f, Color(0xFFEAE4DA)) }
     }
 }
 
 @Composable
-fun RollingNumber(n: Int, style: androidx.compose.ui.text.TextStyle) =
-    AnimatedContent(n, transitionSpec = {
-        val up = targetState > initialState
-        (slideInVertically(spring(.6f, Spring.StiffnessMediumLow)) { if (up) it else -it } + fadeIn()) togetherWith
-            (slideOutVertically { if (up) -it else it } + fadeOut())
-    }, label = "roll") { Text("$it", style = style) }
+fun RollingNumber(n: Int, style: androidx.compose.ui.text.TextStyle) = NumberOdometer("$n", style)
 
 
 @Composable
@@ -304,7 +305,7 @@ private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>
         Row(Modifier.fillMaxWidth()) {
             DayOfWeek.entries.forEach {
                 Text(it.getDisplayName(TextStyle.NARROW, LocalConfiguration.current.locales[0]), Modifier.weight(1f), textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelMedium.copy(color = Muted))
+                    style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
             }
         }
         val cells = lead + m.lengthOfMonth()
@@ -328,22 +329,31 @@ private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>
 private fun DayCell(d: LocalDate, stat: DayStat?, units: Units, liquid: Color, accent: Color, isToday: Boolean, isSelected: Boolean, future: Boolean, onClick: () -> Unit) {
     val fill by animateFloatAsState((stat?.fraction ?: 0f).coerceIn(0f, 1f), spring(.7f, Spring.StiffnessVeryLow), label = "dayfill")
     val ring by animateDpAsState(if (isSelected) 2.5.dp else 0.dp, spring(.5f), label = "ring")
+    val dark = LocalDarkTheme.current
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val cellBg = when {
+        future && dark -> Color(0xFF1D2432)
+        future -> Color(0xFFF7F3EC)
+        dark -> Color(0xFF252E40)
+        else -> Color(0xFFF1EADF)
+    }
     Box(Modifier.fillMaxSize().padding(3.dp).clip(CircleShape)
         .clickable(enabled = !future, onClick = onClick)
         .semantics { selected = isSelected; contentDescription = "${d.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))}: ${units.format(stat?.ml ?: 0)}" },
         contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2
-            drawCircle(if (future) Color(0xFFF7F3EC) else Color(0xFFF1EADF), r)
+            drawCircle(cellBg, r)
             if (fill > 0f) clipPath(Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset.Zero, size)) }) {
-                drawRect(liquid.copy(alpha = .28f), Offset(0f, size.height * (1 - fill)), Size(size.width, size.height * fill))
+                drawRect(liquid.copy(alpha = if (dark) .42f else .28f), Offset(0f, size.height * (1 - fill)), Size(size.width, size.height * fill))
             }
             if (stat?.hit == true) drawCircle(Color(0xFFFFC44D), r - 1.5.dp.toPx(), style = Stroke(3.dp.toPx()))
             if (isToday) drawCircle(accent, r - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
-            if (ring > 0.dp) drawCircle(Ink, r - ring.toPx() / 2, style = Stroke(ring.toPx()))
+            if (ring > 0.dp) drawCircle(onSurface, r - ring.toPx() / 2, style = Stroke(ring.toPx()))
         }
         Text("${d.dayOfMonth}", style = MaterialTheme.typography.labelMedium.copy(
-            fontSize = 14.sp, color = when { future -> Muted.copy(alpha = .5f); else -> Ink }))
+            fontSize = 14.sp, color = when { future -> muted.copy(alpha = .5f); else -> onSurface }))
     }
 }
 
@@ -361,9 +371,9 @@ private fun MonthStats(m: YearMonth, history: Map<LocalDate, DayStat>, units: Un
 
 @Composable
 private fun Stat(value: String, label: String, modifier: Modifier) =
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFFF8F2E9)).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.titleLarge)
-        Text(label, style = MaterialTheme.typography.labelMedium.copy(color = Muted))
+        Text(label, style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
     }
 
 @Composable
@@ -376,7 +386,7 @@ private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<En
             style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(10.dp))
         val f by animateFloatAsState((ml / goal.toFloat()).coerceIn(0f, 1f), spring(.8f, Spring.StiffnessLow), label = "bar")
-        Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Color(0xFFF1EADF))) {
+        Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
             Box(Modifier.fillMaxWidth(f).height(10.dp).clip(CircleShape).background(fillColor(p.buddy)))
         }
         Spacer(Modifier.height(6.dp))
