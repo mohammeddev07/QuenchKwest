@@ -16,8 +16,11 @@ import org.json.JSONException
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,24 +92,38 @@ fun AppUpdates() {
     val result = state
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
         Text("QuenchKwest ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-        val status = when (result) {
-            UpdateState.Checking -> "Checking for updates…"
-            UpdateState.Current -> "You’re up to date."
-            UpdateState.Unavailable -> "Couldn’t check for updates. Try again later."
-            is UpdateState.Available -> "Version ${result.release.version} is available."
-        }
-        Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
-        if (result is UpdateState.Available) {
-            TextButton({
-                try {
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW, result.release.apkUrl.toUri()))
-                    launchFailed = false
-                } catch (_: ActivityNotFoundException) { launchFailed = true }
-            }) { Text("Download update", style = MaterialTheme.typography.labelLarge) }
-            if (launchFailed) Text("A browser is needed to open the download.", color = MaterialTheme.colorScheme.error)
-        } else if (result != UpdateState.Checking) {
-            TextButton({ state = UpdateState.Checking; attempt++ }) {
-                Text(if (result == UpdateState.Current) "Check again" else "Retry", style = MaterialTheme.typography.labelLarge)
+        SkeletonHandoff(
+            ready = result != UpdateState.Checking,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            skeleton = {
+                Column {
+                    SkeletonBar(Modifier.fillMaxWidth(0.68f).height(16.dp))
+                    Spacer(Modifier.height(6.dp))
+                    SkeletonBar(Modifier.width(96.dp).height(14.dp))
+                }
+            },
+        ) {
+            Column {
+                val status = when (result) {
+                    UpdateState.Checking -> "Checking for updates…"
+                    UpdateState.Current -> "You’re up to date."
+                    UpdateState.Unavailable -> "Couldn’t check for updates. Try again later."
+                    is UpdateState.Available -> "Version ${result.release.version} is available."
+                }
+                Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
+                if (result is UpdateState.Available) {
+                    TextButton({
+                        try {
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, result.release.apkUrl.toUri()))
+                            launchFailed = false
+                        } catch (_: ActivityNotFoundException) { launchFailed = true }
+                    }) { Text("Download update", style = MaterialTheme.typography.labelLarge) }
+                    if (launchFailed) Text("A browser is needed to open the download.", color = MaterialTheme.colorScheme.error)
+                } else if (result != UpdateState.Checking) {
+                    TextButton({ state = UpdateState.Checking; attempt++ }) {
+                        Text(if (result == UpdateState.Current) "Check again" else "Retry", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
         }
     }

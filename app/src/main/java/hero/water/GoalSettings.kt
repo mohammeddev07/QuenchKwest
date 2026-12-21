@@ -33,7 +33,7 @@ fun GoalSettings(p: Profile, onProfile: (Profile) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     val accent = MaterialTheme.colorScheme.primary
     Surface(onClick = { editing = true }, modifier = Modifier.fillMaxWidth(),
-        color = androidx.compose.ui.graphics.lerp(Color.White, accent, .09f), shape = RoundedCornerShape(24.dp)) {
+        color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, accent, if (LocalDarkTheme.current) .16f else .09f), shape = RoundedCornerShape(24.dp)) {
         Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

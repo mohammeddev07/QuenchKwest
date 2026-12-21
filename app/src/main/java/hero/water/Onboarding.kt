@@ -106,16 +106,17 @@ fun Onboarding(onDone: (Profile) -> Unit) {
             AnimatedVisibility(showBar, enter = fadeIn(), exit = fadeOut()) {
                 Surface(onClick = { step = Step.entries[step.ordinal - 1] }, shape = CircleShape, color = Color.Transparent,
                     modifier = Modifier.size(48.dp).semantics { contentDescription = "Back" }) {
+                    val ink = MaterialTheme.colorScheme.onSurface
                     Canvas(Modifier.padding(16.dp)) {
                         val w = size.width; val h = size.height
-                        drawLine(Ink, Offset(w * .65f, 0f), Offset(w * .25f, h / 2), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
-                        drawLine(Ink, Offset(w * .25f, h / 2), Offset(w * .65f, h), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(ink, Offset(w * .65f, 0f), Offset(w * .25f, h / 2), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+                        drawLine(ink, Offset(w * .25f, h / 2), Offset(w * .65f, h), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
                     }
                 }
             }
             if (showBar) {
                 val progress by animateFloatAsState(step.ordinal / (Step.entries.size - 2f), spring(.8f, Spring.StiffnessLow), label = "progress")
-                Box(Modifier.weight(1f).semantics { contentDescription = "Step ${step.ordinal} of ${Step.entries.size - 2}" }.padding(end = 56.dp).height(8.dp).clip(CircleShape).background(Line)) {
+                Box(Modifier.weight(1f).semantics { contentDescription = "Step ${step.ordinal} of ${Step.entries.size - 2}" }.padding(end = 56.dp).height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline)) {
                     Box(Modifier.fillMaxWidth(progress).height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
                 }
             }
@@ -166,7 +167,7 @@ fun Onboarding(onDone: (Profile) -> Unit) {
 @Composable
 private fun Title(title: String, sub: String?) {
     Spacer(Modifier.height(12.dp))
-    Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.enter(0))
+    DecodeText(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.enter(0))
     if (sub != null) {
         Spacer(Modifier.height(8.dp))
         Text(sub, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.enter(1))
@@ -199,7 +200,7 @@ private fun Choice(label: String, note: String?, selected: Boolean, index: Int, 
 private fun Radio(selected: Boolean) {
     val accent = MaterialTheme.colorScheme.primary
     val dot by animateDpAsState(if (selected) 12.dp else 0.dp, spring(.45f, Spring.StiffnessMedium), label = "dot")
-    Box(Modifier.size(26.dp).clip(CircleShape).background(if (selected) accent.copy(alpha = .15f) else Line), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(26.dp).clip(CircleShape).background(if (selected) accent.copy(alpha = .15f) else MaterialTheme.colorScheme.outline), contentAlignment = Alignment.Center) {
         Box(Modifier.size(dot).clip(CircleShape).background(accent))
     }
 }
@@ -225,7 +226,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Welcome(next: () -> U
                 alpha = pop.coerceIn(0f, 1f); scaleX = .6f + .4f * pop; scaleY = .6f + .4f * pop
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
             }) {
-                Surface(shape = RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp), color = Color.White, shadowElevation = 2.dp) {
+                Surface(shape = RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
                     Text("Meow! Thirsty?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                 }
             }
@@ -308,7 +309,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.WeightPage(kg: Int, l
                 (slideInVertically(tween(160)) { if (up) it / 2 else -it / 2 } + fadeIn(tween(160))) togetherWith
                     (slideOutVertically(tween(160)) { if (up) -it / 2 else it / 2 } + fadeOut(tween(120)))
             }, label = "weight") { Text("$it", style = MaterialTheme.typography.displayLarge.copy(fontSize = 88.sp, lineHeight = 90.sp)) }
-            Text(if (lb) " lb" else " kg", style = MaterialTheme.typography.titleLarge.copy(color = Muted), modifier = Modifier.padding(bottom = 16.dp))
+            Text(if (lb) " lb" else " kg", style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant), modifier = Modifier.padding(bottom = 16.dp))
         }
         Spacer(Modifier.height(20.dp))
         Segmented(listOf("kg", "lb"), if (lb) 1 else 0, Modifier.enter(3)) { setLb(it == 1) }
@@ -321,14 +322,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.WeightPage(kg: Int, l
 @Composable
 fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
-    BoxWithConstraints(modifier.width(180.dp).height(48.dp).clip(CircleShape).background(Line)) {
+    BoxWithConstraints(modifier.width(180.dp).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
         val w = maxWidth / options.size
         val x by animateDpAsState(w * selected, spring(.7f, Spring.StiffnessMediumLow), label = "seg")
-        Box(Modifier.offset(x = x).width(w).height(48.dp).padding(4.dp).clip(CircleShape).background(Color.White))
+        Box(Modifier.offset(x = x).width(w).height(48.dp).padding(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface))
         Row {
             options.forEachIndexed { i, o ->
                 Surface(selected = selected == i, onClick = { onSelect(i) }, color = Color.Transparent, modifier = Modifier.width(w).height(48.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Text(o, style = MaterialTheme.typography.labelLarge.copy(color = if (i == selected) accent else Muted)) }
+                    Box(contentAlignment = Alignment.Center) { Text(o, style = MaterialTheme.typography.labelLarge.copy(color = if (i == selected) accent else MaterialTheme.colorScheme.onSurfaceVariant)) }
                 }
             }
         }
@@ -339,6 +340,7 @@ fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifie
 private fun Ruler(value: Int, range: IntRange, units: Units, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
     val haptic = LocalHapticFeedback.current
     val accent = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val measurer = rememberTextMeasurer()
     val scope = rememberCoroutineScope()
     val pos = remember { Animatable(value.toFloat()) }
@@ -363,10 +365,10 @@ private fun Ruler(value: Int, range: IntRange, units: Units, onChange: (Int) -> 
             val x = cx + (kg - pos.value) * sp
             val fade = 1f - (kotlin.math.abs(x - cx) / cx).coerceIn(0f, 1f) * .85f
             val h = when { mark % major == 0 -> 40.dp.toPx(); mark % mid == 0 -> 28.dp.toPx(); else -> 16.dp.toPx() }
-            drawLine(Muted.copy(alpha = .6f * fade), Offset(x, 0f), Offset(x, h), 2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(muted.copy(alpha = .6f * fade), Offset(x, 0f), Offset(x, h), 2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
             if (mark % major == 0) {
                 val t = measurer.measure("$mark", MaterialTheme_label)
-                drawText(t, color = Muted.copy(alpha = fade), topLeft = Offset(x - t.size.width / 2, 48.dp.toPx()))
+                drawText(t, color = muted.copy(alpha = fade), topLeft = Offset(x - t.size.width / 2, 48.dp.toPx()))
             }
         }
         drawLine(accent, Offset(cx, -6.dp.toPx()), Offset(cx, 48.dp.toPx()), 4.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
@@ -382,11 +384,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.MouthfulPage(units: U
         Segmented(Units.entries.map { it.label }, units.ordinal, Modifier.enter(1)) { setUnits(Units.entries[it]) }
         val (lead, size) = units.mouthful
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp).enter(2), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(lead, style = MaterialTheme.typography.titleLarge.copy(color = Muted))
+            Text(lead, style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
             Text(size, style = MaterialTheme.typography.displayLarge.copy(color = MaterialTheme.colorScheme.primary))
         }
         units.guide.forEachIndexed { i, ml ->
-            Surface(Modifier.fillMaxWidth().enter(3 + i), shape = RoundedCornerShape(24.dp), color = Color.White, border = BorderStroke(1.dp, Line)) {
+            Surface(Modifier.fillMaxWidth().enter(3 + i), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
                     Text(units.format(ml), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Text("≈ ${mouthfuls(ml)} mouthfuls", style = MaterialTheme.typography.bodyLarge)
@@ -442,7 +444,7 @@ fun TimeDialog(title: String, t: LocalTime, onDismiss: () -> Unit, onSet: (Local
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = { TimePicker(state) },
-        containerColor = Color.White,
+        containerColor = MaterialTheme.colorScheme.surface,
     )
 }
 
@@ -457,7 +459,7 @@ fun TimeRow(icon: String, label: String, t: LocalTime, index: Int? = null, note:
                 if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium)
             }
             Text(timeLabel(t), style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.primary))
-            Text("  ›", style = MaterialTheme.typography.titleLarge.copy(color = Muted))
+            Text("  ›", style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
         }
     }
 }
@@ -495,12 +497,19 @@ private fun androidx.compose.foundation.layout.ColumnScope.GoalPage(p: Profile, 
 
 @Composable
 fun Stepper(symbol: String, desc: String, onClick: () -> Unit) {
-    val (src, s) = rememberSquish()
-    val haptic = LocalHapticFeedback.current
-    Surface({ haptic.performHapticFeedback(HapticFeedbackType.SegmentTick); onClick() }, shape = CircleShape, color = Color.White,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Line), interactionSource = src,
-        modifier = Modifier.size(56.dp).graphicsLayer { scaleX = s; scaleY = s }.semantics { contentDescription = desc }) {
-        Box(contentAlignment = Alignment.Center) { Text(symbol, style = MaterialTheme.typography.headlineLarge) }
+    VelocityTiltBox(
+        onDragStep = { onClick() },
+        onClick = onClick,
+        modifier = Modifier.size(56.dp).semantics { contentDescription = desc },
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(contentAlignment = Alignment.Center) { Text(symbol, style = MaterialTheme.typography.headlineLarge) }
+        }
     }
 }
 
@@ -515,7 +524,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.RemindersPage(p: Prof
     }
     Bottom("Turn on reminders", enabled = !waking) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
     TextButton({ done(false) }, Modifier.fillMaxWidth().height(48.dp).padding(bottom = 8.dp), enabled = !waking) {
-        Text("Not now", style = MaterialTheme.typography.labelLarge.copy(color = Muted))
+        Text("Not now", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
     }
 }
 

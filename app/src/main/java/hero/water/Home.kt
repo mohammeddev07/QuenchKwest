@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -107,8 +108,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -144,22 +154,22 @@ fun LogFeedback(host: SnackbarHostState, modifier: Modifier = Modifier) {
         Snackbar(
             modifier = Modifier.padding(12.dp),
             shape = RoundedCornerShape(18.dp),
-            containerColor = Ink,
+            containerColor = MaterialTheme.colorScheme.inverseSurface,
             action = {
                 data.visuals.actionLabel?.let {
                     TextButton(onClick = data::performAction) {
-                        Text(it, color = Color(0xFFACD9FF), style = MaterialTheme.typography.labelLarge)
+                        Text(it, color = MaterialTheme.colorScheme.inversePrimary, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             },
         ) {
-            Text(data.visuals.message, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            Text(data.visuals.message, color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
 
 @Composable
-fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
+fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: (Offset) -> Unit = { onProfile(p.copy(dark = !p.dark)) }) {
     var day by remember { mutableStateOf(LocalDate.now()) }
     var entries by remember { mutableStateOf(store.today()) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
@@ -173,14 +183,22 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
     var drink by remember { mutableStateOf(store.last.first) }
     var amount by remember(p.units) { mutableIntStateOf(store.last.second) }
     var sheet by rememberSaveable { mutableStateOf(false) }
+    var drinkMenu by remember { mutableStateOf(false) }
+    var drinkAnchor by remember { mutableStateOf(Rect.Zero) }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var loved by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var slosh by remember { mutableIntStateOf(0) }
     var catAnim by remember { mutableStateOf<CatAnim?>(null) }
     var burst by remember { mutableIntStateOf(0) }
     var editing by rememberSaveable { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
-    val snack = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    val toasts = rememberToastStackState()
     val haptic = LocalHapticFeedback.current
+    var draggedId by remember { mutableStateOf<Long?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var customOrder by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     val total = entries.sumOf { it.effectiveMl }
     val progress = total / p.goalMl.toFloat()
@@ -206,28 +224,33 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
         slosh++; catAnim = CatAnim.Jump
         if (fromPicker) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
         if (wasDone < p.goalMl && wasDone + e.effectiveMl >= p.goalMl) burst++
-        scope.launch {
-            snack.currentSnackbarData?.dismiss()
-            val msg = "Added ${p.units.format(ml)} ${d.label.lowercase()}"
-            if (snack.showSnackbar(msg, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                change(on, added, null)
-        }
+        val msg = "Added ${p.units.format(ml)} ${d.label.lowercase()}"
+        toasts.show(msg, "Undo") { change(on, added, null) }
     }
     fun remove(on: LocalDate, e: Entry) {
         change(on, e, null)
-        scope.launch {
-            snack.currentSnackbarData?.dismiss()
-            if (snack.showSnackbar("Removed ${p.units.format(e.ml)} ${e.drink.label.lowercase()}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                change(on, null, e)
-        }
+        toasts.show("Removed ${p.units.format(e.ml)} ${e.drink.label.lowercase()}", "Undo") { change(on, null, e) }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { rootSize = it }, contentAlignment = Alignment.TopCenter) {
         val artHeight = (maxHeight * .34f).coerceIn(180.dp, 340.dp)
+        val visibleEntries = remember(entries, searchQuery, p.units, customOrder) {
+            val base = entries.reversed()
+            val ordered = if (customOrder.isEmpty()) base else {
+                val rank = customOrder.withIndex().associate { it.value to it.index }
+                base.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+            }
+            val q = searchQuery.trim()
+            if (q.isEmpty()) ordered
+            else ordered.filter { e ->
+                e.drink.label.contains(q, ignoreCase = true) || p.units.format(e.ml).contains(q, ignoreCase = true)
+            }
+        }
+        val rowHeightPx = with(LocalDensity.current) { 78.dp.toPx() }
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding()
             .then(if (showHistory) Modifier.clearAndSetSemantics {} else Modifier)) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                item { Header(streak, entries.isNotEmpty(), { settings = true }) { showHistory = true } }
+                item { Header(streak, entries.isNotEmpty(), p.buddy, p.dark, { onProfile(p.copy(buddy = it)) }, onToggleTheme, { settings = true }) { showHistory = true } }
                 item {
                     Box(Modifier.fillMaxWidth().height(artHeight), contentAlignment = Alignment.BottomCenter) {
                         VesselArt(p.buddy, progress, Modifier.padding(bottom = 8.dp).sizeIn(maxWidth = 220.dp, maxHeight = artHeight - 20.dp).semantics {
@@ -236,37 +259,170 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
                         RoamingCat(catAnim, sleepy = !awake(p), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
                             catAnim = if (awake(p)) CatAnim.Jump else CatAnim.Wake; slosh++
                         }
+                        LiquidHeart(
+                            filled = loved,
+                            onToggle = {
+                                loved = !loved
+                                if (loved) {
+                                    catAnim = if (awake(p)) CatAnim.Jump else CatAnim.Wake
+                                    slosh++
+                                }
+                            },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(end = 18.dp, top = 2.dp),
+                        )
                         Burst(burst, listOf(p.buddy.accent, p.buddy.liquid, Color(0xFFFFC44D), Color(0xFF7FD3F7), Color(0xFFE35D8F)), Modifier.fillMaxSize())
                     }
                 }
                 item { Stats(p, total, progress) }
                 item {
-                    Text("Today's sips", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 24.dp, top = 28.dp, bottom = 8.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !searchOpen,
+                            enter = fadeIn(tween(200)) + slideInHorizontally { -it / 4 },
+                            exit = fadeOut(tween(140)) + slideOutHorizontally { -it / 4 },
+                            modifier = Modifier.weight(1f, fill = false),
+                        ) {
+                            Text("Today's sips", style = MaterialTheme.typography.titleLarge)
+                        }
+                        if (!searchOpen) Spacer(Modifier.weight(1f))
+                        ExpandingSearch(
+                            expanded = searchOpen,
+                            query = searchQuery,
+                            placeholder = "Search sips…",
+                            onExpandedChange = { searchOpen = it },
+                            onQueryChange = { searchQuery = it },
+                            modifier = if (searchOpen) Modifier.weight(1f) else Modifier,
+                        )
+                    }
                     if (entries.isEmpty()) Text("Choose a drink and amount below, or tap Add to log the serving shown.",
                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
+                    else if (visibleEntries.isEmpty()) Text("No sips match \"$searchQuery\".",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
                 }
-                items(entries.reversed(), key = { it.id }) { e ->
-                    LogRow(e, p.units, Modifier.animateItem(), onEdit = { editing = day to e }) { remove(day, e) }
+                itemsIndexed(visibleEntries, key = { _, e -> e.id }) { index, e ->
+                    val draggedIdx = visibleEntries.indexOfFirst { it.id == draggedId }
+                    val isDragging = draggedId == e.id
+                    val partY = when {
+                        draggedIdx < 0 || isDragging -> 0f
+                        dragOffsetY > rowHeightPx * 0.25f && index == draggedIdx + 1 -> 12f
+                        dragOffsetY < -rowHeightPx * 0.25f && index == draggedIdx - 1 -> -12f
+                        else -> 0f
+                    }
+                    SwipeDeleteCollapseRow(
+                        key = e.id,
+                        isDragging = isDragging,
+                        dragOffsetY = if (isDragging) dragOffsetY else 0f,
+                        partOffsetY = partY,
+                        onDragStart = {
+                            draggedId = e.id
+                            dragOffsetY = 0f
+                            if (customOrder.isEmpty()) customOrder = visibleEntries.map { it.id }
+                        },
+                        onDragDelta = { dy ->
+                            dragOffsetY += dy
+                            val ids = visibleEntries.map { it.id }.toMutableList()
+                            val cur = ids.indexOf(e.id)
+                            if (cur >= 0) {
+                                if (dragOffsetY > rowHeightPx * 0.65f && cur < ids.lastIndex) {
+                                    ids.add(cur + 1, ids.removeAt(cur))
+                                    customOrder = ids
+                                    dragOffsetY -= rowHeightPx
+                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                } else if (dragOffsetY < -rowHeightPx * 0.65f && cur > 0) {
+                                    ids.add(cur - 1, ids.removeAt(cur))
+                                    customOrder = ids
+                                    dragOffsetY += rowHeightPx
+                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            draggedId = null
+                            dragOffsetY = 0f
+                        },
+                        onDelete = { remove(day, e) },
+                        modifier = Modifier.animateItem(),
+                    ) { triggerDelete ->
+                        LogRow(e, p.units, onEdit = { editing = day to e }, onRemove = triggerDelete)
+                    }
                 }
             }
-            LogFeedback(snack)
-            Surface(Modifier.fillMaxWidth(), color = Color.White, shape = RoundedCornerShape(32.dp, 32.dp, 0.dp, 0.dp), shadowElevation = 12.dp) {
+            ToastStack(toasts)
+            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(32.dp, 32.dp, 0.dp, 0.dp), shadowElevation = if (LocalDarkTheme.current) 0.dp else 12.dp) {
                 val stacked = this@BoxWithConstraints.maxWidth < 350.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.7f)
                 FlowRow(Modifier.navigationBarsPadding().padding(16.dp), maxItemsInEachRow = if (stacked) 1 else 2,
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val (src, s) = rememberSquish()
-                    Surface({ sheet = true }, Modifier.weight(1f).heightIn(min = 60.dp).scale(s)
+                    Surface({ drinkMenu = true }, Modifier.weight(1f).heightIn(min = 60.dp).scale(s)
+                        .onGloballyPositioned { drinkAnchor = it.boundsInRoot() }
                         .semantics { contentDescription = "${drink.label}, change drink and amount" },
                         shape = RoundedCornerShape(30.dp), color = MaterialTheme.colorScheme.surfaceVariant, interactionSource = src) {
                         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                             Droplet(drink.color, Modifier.height(22.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(drink.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false))
-                            Text(" ▾", style = MaterialTheme.typography.labelLarge.copy(color = Muted))
+                            Text(" ▾", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
                         }
                     }
-                    BigButton("Add ${p.units.format(amount)}", Modifier.weight(1f)) { add(drink, amount) }
+                    ProgressMorphButton(
+                        text = "Add ${p.units.format(amount)}",
+                        doneText = "Added",
+                        modifier = Modifier.weight(1f),
+                        onDragStep = { dir -> amount = p.units.stepDrink(amount, dir) },
+                        onClick = { add(drink, amount) },
+                    )
                 }
+            }
+        }
+        OriginAwareMenu(
+            expanded = drinkMenu,
+            anchorBounds = drinkAnchor,
+            screenSize = rootSize,
+            onDismiss = { drinkMenu = false },
+        ) {
+            val quickDrinks = listOf(Drink.Water, Drink.Sparkling, Drink.Coffee, Drink.Tea, Drink.Milk, Drink.Juice)
+            quickDrinks.forEach { d ->
+                val selected = d == drink
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.RadioButton) {
+                            drink = d
+                            store.last = d to amount
+                            drinkMenu = false
+                        }
+                        .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = if (LocalDarkTheme.current) 0.16f else 0.08f) else Color.Transparent)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Droplet(d.color, Modifier.height(18.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        d.label,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) Text("✓", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+                }
+            }
+            SettingsDivider()
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) {
+                        drinkMenu = false
+                        sheet = true
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Custom amount & all…", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
             }
         }
         androidx.compose.animation.AnimatedVisibility(showHistory,
@@ -287,54 +443,123 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit) {
 }
 
 @Composable
-private fun Header(streak: Int, loggedToday: Boolean, openSettings: () -> Unit, openHistory: () -> Unit) {
+private fun Header(streak: Int, loggedToday: Boolean, buddy: Buddy, dark: Boolean, onPickBuddy: (Buddy) -> Unit, onToggleTheme: (Offset) -> Unit, openSettings: () -> Unit, openHistory: () -> Unit) {
     val hour = LocalTime.now().hour
     val hello = when { hour < 5 -> "Up late"; hour < 12 -> "Good morning"; hour < 18 -> "Good afternoon"; else -> "Good evening" }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val haptic = LocalHapticFeedback.current
+    var toggleCenter by remember { mutableStateOf(Offset.Zero) }
     Column(Modifier.padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d")).uppercase(), style = MaterialTheme.typography.labelMedium.copy(color = Muted),
+        Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d")).uppercase(), style = MaterialTheme.typography.labelMedium.copy(color = muted),
             modifier = Modifier.weight(1f))
         val bump = remember { Animatable(1f) }
         LaunchedEffect(streak, loggedToday) { if (loggedToday) { bump.snapTo(1.25f); bump.animateTo(1f, spring(.35f, Spring.StiffnessMediumLow)) } }
         val (src, s) = rememberSquish()
+        val pillBg = when {
+            !loggedToday -> MaterialTheme.colorScheme.surface
+            dark -> Color(0xFF3A2416)
+            else -> Color(0xFFFFE9D6)
+        }
+        val pillBorder = when {
+            !loggedToday -> MaterialTheme.colorScheme.outline
+            dark -> Color(0xFF6B3D1F)
+            else -> Color(0xFFFFC9A3)
+        }
+        val pillInk = when {
+            !loggedToday -> muted
+            dark -> Color(0xFFFFB273)
+            else -> Color(0xFF993C08)
+        }
         Surface(openHistory, Modifier.scale(s * bump.value).semantics { contentDescription = "$streak day streak. Open history" },
-            shape = CircleShape, color = if (loggedToday) Color(0xFFFFE9D6) else Color.White, border = BorderStroke(1.dp, if (loggedToday) Color(0xFFFFC9A3) else Line),
+            shape = CircleShape, color = pillBg, border = BorderStroke(1.dp, pillBorder),
             interactionSource = src) {
             Row(Modifier.padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Flame(lit = loggedToday, Modifier.height(24.dp))
                 Spacer(Modifier.width(4.dp))
-                RollingNumber(streak, MaterialTheme.typography.titleMedium.copy(color = if (loggedToday) Color(0xFF993C08) else Muted))
+                RollingNumber(streak, MaterialTheme.typography.titleMedium.copy(color = pillInk))
             }
         }
+        IconButton(
+            if (dark) "Switch to light mode" else "Switch to dark mode",
+            onClick = { haptic.performHapticFeedback(HapticFeedbackType.SegmentTick); onToggleTheme(toggleCenter) },
+            modifier = Modifier.onGloballyPositioned { coords ->
+                val pos = coords.positionInRoot()
+                toggleCenter = Offset(pos.x + coords.size.width / 2f, pos.y + coords.size.height / 2f)
+            },
+        ) { ThemeGlyph(dark) }
         IconButton("History", openHistory) { CalendarGlyph() }
         var spins by remember { mutableIntStateOf(0) }
         val turn by animateFloatAsState(spins * 90f, spring(.6f, Spring.StiffnessLow), label = "gear")
         IconButton("Settings", { spins++; openSettings() }) { Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = turn }) { GearGlyph() } }
     }
-    Text(hello, style = MaterialTheme.typography.headlineLarge)
+    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        DecodeText(hello, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
+        AvatarFanOut(current = buddy, onPick = onPickBuddy)
+    }
     }
 }
 
 @Composable
-private fun GearGlyph() = androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-    val sw = 2.dp.toPx()
-    val c = center
-    val outer = size.minDimension / 2 - sw / 2
-    val root = outer * .74f
-    fun at(r: Float, deg: Double) = androidx.compose.ui.geometry.Offset(
-        c.x + r * kotlin.math.cos(Math.toRadians(deg)).toFloat(), c.y + r * kotlin.math.sin(Math.toRadians(deg)).toFloat())
-    val gear = androidx.compose.ui.graphics.Path().apply {
-        for (i in 0 until 8) {
-            val a = i * 45.0
-            val p0 = at(root, a - 17)
-            if (i == 0) moveTo(p0.x, p0.y) else lineTo(p0.x, p0.y)
-            listOf(at(outer, a - 9), at(outer, a + 9), at(root, a + 17)).forEach { lineTo(it.x, it.y) }
+private fun ThemeGlyph(dark: Boolean) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val morph by animateFloatAsState(if (dark) 1f else 0f, spring(.65f, Spring.StiffnessMediumLow), label = "themeMorph")
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val m = morph.coerceIn(0f, 1f)
+        val c = center
+        val r = size.minDimension / 2f
+        val sw = 2.dp.toPx()
+        val coreR = r * (0.86f - 0.40f * m)
+        val body = Path().apply {
+            addOval(androidx.compose.ui.geometry.Rect(c.x - coreR, c.y - coreR, c.x + coreR, c.y + coreR))
         }
-        close()
+        val cutoutR = r * 0.72f * (1f - m)
+        val shape = if (cutoutR > 0.5f) {
+            val cutCenter = Offset(c.x + r * (0.40f + 0.85f * m), c.y - r * (0.34f + 0.85f * m))
+            val cutout = Path().apply {
+                addOval(androidx.compose.ui.geometry.Rect(cutCenter.x - cutoutR, cutCenter.y - cutoutR, cutCenter.x + cutoutR, cutCenter.y + cutoutR))
+            }
+            Path.combine(PathOperation.Difference, body, cutout)
+        } else body
+        drawPath(shape, ink)
+        if (m > 0.15f) {
+            val rayT = ((m - 0.15f) / 0.85f).coerceIn(0f, 1f)
+            val inner = r * 0.68f
+            val outer = inner + r * 0.30f * rayT
+            val spin = m * 45.0
+            for (i in 0 until 8) {
+                val rad = Math.toRadians(i * 45.0 + spin)
+                val dx = kotlin.math.cos(rad).toFloat()
+                val dy = kotlin.math.sin(rad).toFloat()
+                drawLine(ink.copy(alpha = rayT), Offset(c.x + dx * inner, c.y + dy * inner), Offset(c.x + dx * outer, c.y + dy * outer), sw, StrokeCap.Round)
+            }
+        }
     }
-    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(sw, join = androidx.compose.ui.graphics.StrokeJoin.Round)
-    drawPath(gear, Ink, style = stroke)
-    drawCircle(Ink, outer * .3f, c, style = stroke)
+}
+
+@Composable
+private fun GearGlyph() {
+    val ink = MaterialTheme.colorScheme.onSurface
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val sw = 2.dp.toPx()
+        val c = center
+        val outer = size.minDimension / 2 - sw / 2
+        val root = outer * .74f
+        fun at(r: Float, deg: Double) = androidx.compose.ui.geometry.Offset(
+            c.x + r * kotlin.math.cos(Math.toRadians(deg)).toFloat(), c.y + r * kotlin.math.sin(Math.toRadians(deg)).toFloat())
+        val gear = androidx.compose.ui.graphics.Path().apply {
+            for (i in 0 until 8) {
+                val a = i * 45.0
+                val p0 = at(root, a - 17)
+                if (i == 0) moveTo(p0.x, p0.y) else lineTo(p0.x, p0.y)
+                listOf(at(outer, a - 9), at(outer, a + 9), at(root, a + 17)).forEach { lineTo(it.x, it.y) }
+            }
+            close()
+        }
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(sw, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        drawPath(gear, ink, style = stroke)
+        drawCircle(ink, outer * .3f, c, style = stroke)
+    }
 }
 
 @Composable
@@ -344,14 +569,20 @@ private fun SyncCard() {
     var user by remember { mutableStateOf(Sync.user) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    Surface(Modifier.fillMaxWidth(), color = Color.White) {
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(20.dp)) {
             val u = user
             if (u == null) {
                 Text("Keep your history safe", style = MaterialTheme.typography.titleMedium)
                 Text("Sign in with Google to back up your drinks and sync them across your devices.", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(14.dp))
-                BigButton(if (busy) "Signing in…" else "Sign in with Google", enabled = !busy) {
+                ProgressMorphButton(
+                    text = "Sign in with Google",
+                    doneText = "Signed in",
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy,
+                    busy = busy,
+                ) {
                     busy = true; error = null
                     scope.launch {
                         try { Sync.signIn(activity); user = Sync.user }
@@ -368,7 +599,7 @@ private fun SyncCard() {
                 Column(Modifier.weight(1f)) {
                     Text(u.displayName ?: "Signed in", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     Text(u.email ?: "", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                    Text("Signed in", style = MaterialTheme.typography.labelMedium.copy(color = Color(0xFF206541)))
+                    Text("Signed in", style = MaterialTheme.typography.labelMedium.copy(color = if (LocalDarkTheme.current) Color(0xFF6CD49B) else Color(0xFF206541)))
                 }
                 TextButton({
                     busy = true
@@ -382,7 +613,7 @@ private fun SyncCard() {
                         } finally { user = Sync.user; busy = false }
                     }
                 }, enabled = !busy) {
-                    Text(if (busy) "Signing out…" else "Sign out", style = MaterialTheme.typography.labelLarge.copy(color = Muted))
+                    Text(if (busy) "Signing out…" else "Sign out", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
                 }
             }
             error?.let { Text(it, style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.error), modifier = Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
@@ -400,17 +631,23 @@ private fun Avatar(u: com.google.firebase.auth.FirebaseUser) {
             runCatching { java.net.URL(url).openStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap() }.getOrNull()
         }?.also { avatars[url] = it }
     }
-    Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
-        val img = photo
-        if (img != null) Image(img, contentDescription = "Profile picture", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text((u.displayName ?: u.email ?: "?").take(1).uppercase(), style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.primary))
+    val img = photo
+    SkeletonHandoff(
+        ready = url == null || img != null,
+        modifier = Modifier.size(48.dp).clip(CircleShape),
+        skeleton = { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)) },
+    ) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
+            if (img != null) Image(img, contentDescription = "Profile picture", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Text((u.displayName ?: u.email ?: "?").take(1).uppercase(), style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.primary))
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HeroSheet(onDismiss: () -> Unit, state: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismiss, Modifier.statusBarsPadding().padding(top = 8.dp), sheetState = state, containerColor = Cream, content = content)
+    ModalBottomSheet(onDismiss, Modifier.statusBarsPadding().padding(top = 8.dp), sheetState = state, containerColor = MaterialTheme.colorScheme.background, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -451,6 +688,21 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
             Text("On Home, double-tap your cat to play or hold to pet.",
                 Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.bodyMedium)
 
+            SettingsHeading("Appearance")
+            SettingsGroup {
+                Row(Modifier.fillMaxWidth().toggleable(p.dark, role = Role.Switch) {
+                    onProfile(p.copy(dark = it))
+                }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Dark mode", style = MaterialTheme.typography.titleMedium)
+                        Text("Deep night palette for low-light sipping.", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(p.dark, null, colors = SwitchDefaults.colors(uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant, uncheckedTrackColor = MaterialTheme.colorScheme.surface))
+                }
+            }
+
             SettingsHeading("Units")
             SettingsGroup {
                 UnitSetting("Volume", Units.entries.map { it.label }, p.units.ordinal) {
@@ -479,8 +731,8 @@ private fun SettingsSheet(p: Profile, store: Store, onProfile: (Profile) -> Unit
                         Text("Only when you’re behind pace. Each drink gives you 2 quiet hours.", style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.width(12.dp))
-                    Switch(active, null, colors = SwitchDefaults.colors(uncheckedThumbColor = Muted,
-                        uncheckedBorderColor = Muted, uncheckedTrackColor = Color.White))
+                    Switch(active, null, colors = SwitchDefaults.colors(uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant, uncheckedTrackColor = MaterialTheme.colorScheme.surface))
                 }
                 if (allowed) {
                     SettingsDivider()
@@ -517,12 +769,12 @@ private fun SettingsHeading(title: String) {
 
 @Composable
 private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color.White,
-        border = BorderStroke(1.dp, Line)) { Column(content = content) }
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) { Column(content = content) }
 }
 
 @Composable
-fun SettingsDivider() = HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = Line)
+fun SettingsDivider() = HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outline)
 
 @Composable
 private fun SettingsAction(label: String, detail: String? = null, onClick: () -> Unit) {
@@ -532,7 +784,7 @@ private fun SettingsAction(label: String, detail: String? = null, onClick: () ->
             Text(label, style = MaterialTheme.typography.titleMedium)
             detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
-        Box(Modifier.size(16.dp)) { Chevron(left = false, color = Muted) }
+        Box(Modifier.size(16.dp)) { Chevron(left = false, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -561,23 +813,26 @@ private fun UnitSetting(label: String, options: List<String>, selected: Int, onS
 
 @Composable
 private fun BuddyPicker(current: Buddy, pick: (Buddy) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
-        val columns = if (maxWidth < 300.dp * LocalDensity.current.fontScale) 2 else 4
-        val primary = MaterialTheme.colorScheme.primary
-        FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = columns, horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Buddy.entries.forEach { buddy ->
-                val selected = buddy == current
-                val shape = RoundedCornerShape(18.dp)
-                Column(Modifier.weight(1f).clip(shape).background(Color.White)
-                    .border(if (selected) 2.dp else 1.dp, if (selected) primary else Line, shape)
-                    .selectable(selected, role = Role.RadioButton) { pick(buddy) }
-                    .padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    VesselArt(buddy, .68f, Modifier.height(42.dp))
-                    Text(buddy.cat, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) primary else Ink)
-                }
-            }
+    val primary = MaterialTheme.colorScheme.primary
+    DepthCarousel(
+        items = Buddy.entries,
+        selectedIndex = current.ordinal,
+        onSelect = { pick(Buddy.entries[it]) },
+    ) { buddy, selected ->
+        val shape = RoundedCornerShape(22.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(if (selected) 2.dp else 1.dp, if (selected) primary else MaterialTheme.colorScheme.outline, shape)
+                .padding(vertical = 14.dp, horizontal = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            VesselArt(buddy, .68f, Modifier.height(54.dp))
+            Text(buddy.cat, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium,
+                color = if (selected) primary else MaterialTheme.colorScheme.onSurface)
+            Text(buddy.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
         }
     }
 }
@@ -598,7 +853,7 @@ private fun HealthCard(store: Store) {
                 Text("Send them to Health Connect for other health apps. Nothing is read.", style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(Modifier.width(12.dp))
-            Switch(on, null, colors = SwitchDefaults.colors(uncheckedThumbColor = Muted, uncheckedBorderColor = Muted, uncheckedTrackColor = Color.White))
+            Switch(on, null, colors = SwitchDefaults.colors(uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant, uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant, uncheckedTrackColor = MaterialTheme.colorScheme.surface))
         }
     }
     if (denied) TextButton({
@@ -607,19 +862,21 @@ private fun HealthCard(store: Store) {
 }
 
 @Composable
-private fun CalendarGlyph() = androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-    val sw = 2.dp.toPx(); val w = size.width; val h = size.height
-    drawRoundRect(Ink, androidx.compose.ui.geometry.Offset(0f, h * .14f), androidx.compose.ui.geometry.Size(w, h * .86f),
-        androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
-    drawLine(Ink, androidx.compose.ui.geometry.Offset(0f, h * .4f), androidx.compose.ui.geometry.Offset(w, h * .4f), sw)
-    for (x in listOf(.3f, .7f)) drawLine(Ink, androidx.compose.ui.geometry.Offset(w * x, 0f), androidx.compose.ui.geometry.Offset(w * x, h * .26f), sw, androidx.compose.ui.graphics.StrokeCap.Round)
-    drawCircle(Ink, 1.6.dp.toPx(), androidx.compose.ui.geometry.Offset(w * .3f, h * .66f))
+private fun CalendarGlyph() {
+    val ink = MaterialTheme.colorScheme.onSurface
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val sw = 2.dp.toPx(); val w = size.width; val h = size.height
+        drawRoundRect(ink, androidx.compose.ui.geometry.Offset(0f, h * .14f), androidx.compose.ui.geometry.Size(w, h * .86f),
+            androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+        drawLine(ink, androidx.compose.ui.geometry.Offset(0f, h * .4f), androidx.compose.ui.geometry.Offset(w, h * .4f), sw)
+        for (x in listOf(.3f, .7f)) drawLine(ink, androidx.compose.ui.geometry.Offset(w * x, 0f), androidx.compose.ui.geometry.Offset(w * x, h * .26f), sw, androidx.compose.ui.graphics.StrokeCap.Round)
+        drawCircle(ink, 1.6.dp.toPx(), androidx.compose.ui.geometry.Offset(w * .3f, h * .66f))
+    }
 }
 
 @Composable
 private fun Stats(p: Profile, total: Int, progress: Float) {
-    val pct by animateFloatAsState(progress * 100, spring(1f, Spring.StiffnessLow), label = "pct")
-    val ml by animateFloatAsState(total.toFloat(), spring(1f, Spring.StiffnessLow), label = "ml")
+    val pctValue = (progress * 100).roundToInt().let { if (p.goalMl - total > 0) it.coerceAtMost(99) else it }
     val remaining = p.goalMl - total
     val mood = when {
         remaining <= 0 -> "Goal reached! ${p.buddy.cat} is purring."
@@ -627,10 +884,15 @@ private fun Stats(p: Profile, total: Int, progress: Float) {
         else -> "${p.units.format(remaining)} to go"
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("${if (remaining > 0) pct.roundToInt().coerceAtMost(99) else pct.roundToInt()}%",
-            Modifier.clearAndSetSemantics { contentDescription = "${p.units.format(total)} of ${p.units.format(p.goalMl)}" },
-            style = MaterialTheme.typography.displayLarge.copy(color = MaterialTheme.colorScheme.primary))
-        Text("${p.units.amount(ml.roundToInt())} of ${p.units.format(p.goalMl)}", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium)
+        NumberOdometer(
+            "$pctValue%",
+            style = MaterialTheme.typography.displayLarge.copy(color = MaterialTheme.colorScheme.primary),
+            modifier = Modifier.clearAndSetSemantics { contentDescription = "${p.units.format(total)} of ${p.units.format(p.goalMl)}" },
+        )
+        Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+            NumberOdometer(p.units.amount(total), style = MaterialTheme.typography.titleMedium)
+            Text(" of ${p.units.format(p.goalMl)}", style = MaterialTheme.typography.titleMedium)
+        }
         Spacer(Modifier.height(6.dp))
         AnimatedContent(mood, transitionSpec = { (fadeIn() + slideInVertically { it }) togetherWith (fadeOut() + slideOutVertically { -it }) }, label = "mood") {
             Text(it, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
@@ -641,8 +903,8 @@ private fun Stats(p: Profile, total: Int, progress: Float) {
 private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
 @Composable
-private fun LogRow(e: Entry, units: Units, modifier: Modifier, onEdit: () -> Unit, onRemove: () -> Unit) {
-    Row(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp)).background(Color.White)
+private fun LogRow(e: Entry, units: Units, onEdit: () -> Unit, onRemove: () -> Unit) {
+    Row(Modifier.fillMaxWidth()
         .clickable(onClickLabel = "Edit", onClick = onEdit).padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(CircleShape).background(e.drink.color.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
@@ -654,7 +916,7 @@ private fun LogRow(e: Entry, units: Units, modifier: Modifier, onEdit: () -> Uni
             Text(e.at.format(clock) + if (e.drink.hydration < 1f) " · counts ${units.format(e.effectiveMl)}" else "", style = MaterialTheme.typography.bodyMedium)
         }
         Surface(onRemove, Modifier.size(56.dp).semantics { contentDescription = "Remove ${units.format(e.ml)} ${e.drink.label}" }, color = Color.Transparent, shape = CircleShape) {
-            Box(contentAlignment = Alignment.Center) { Text("×", style = MaterialTheme.typography.titleLarge.copy(color = Muted)) }
+            Box(contentAlignment = Alignment.Center) { Text("×", style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) }
         }
     }
 }
@@ -687,13 +949,13 @@ fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, date: 
                                 val shape = RoundedCornerShape(16.dp)
                                 val primary = MaterialTheme.colorScheme.primary
                                 Column(Modifier.weight(1f).clip(shape)
-                                    .background(if (selected) primary.copy(alpha = .08f) else Color.White)
-                                    .border(if (selected) 2.dp else 1.dp, if (selected) primary else Line, shape)
+                                    .background(if (selected) primary.copy(alpha = if (LocalDarkTheme.current) .16f else .08f) else MaterialTheme.colorScheme.surface)
+                                    .border(if (selected) 2.dp else 1.dp, if (selected) primary else MaterialTheme.colorScheme.outline, shape)
                                     .selectable(selected, role = Role.RadioButton) { d = k }
                                     .padding(horizontal = 4.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     Droplet(k.color, Modifier.height(22.dp))
                                     Spacer(Modifier.height(4.dp))
-                                    Text(k.label, style = MaterialTheme.typography.labelMedium.copy(color = if (selected) primary else Ink), textAlign = TextAlign.Center)
+                                    Text(k.label, style = MaterialTheme.typography.labelMedium.copy(color = if (selected) primary else MaterialTheme.colorScheme.onSurface), textAlign = TextAlign.Center)
                                 }
                             }
                             repeat(columns - drinks.size) { Spacer(Modifier.weight(1f)) }
@@ -735,7 +997,7 @@ fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, date: 
                             }
                         }
                     }
-                    Text("Or drag the glass", style = MaterialTheme.typography.labelMedium.copy(color = Muted))
+                    Text("Or drag the glass", style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
                 }
             }
             FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
@@ -743,7 +1005,7 @@ fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, date: 
                     val selected = ml == preset
                     Surface(selected = selected, onClick = { pour(preset.toFloat()) }, shape = CircleShape,
                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = if (selected) Color.White else Ink) {
+                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
                         Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                             Text(units.format(preset), style = MaterialTheme.typography.labelLarge)
                         }
