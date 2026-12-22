@@ -1,6 +1,7 @@
 package hero.water
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.ui.graphics.Color
 import java.time.LocalDate
 import java.time.LocalTime
@@ -180,6 +181,31 @@ fun decode(s: String): List<Entry> {
         else all.fold(emptyList()) { seen, e -> replaceEntry(seen, null, e) }
 }
 
+fun percentOf(ml: Int, goal: Int) = (ml * 100f / goal).roundToInt().let { if (ml < goal) it.coerceAtMost(99) else it }
+
+private val dayKey = Regex("""(log|goal|marks|at)_\d{4}-\d{2}-\d{2}""")
+
+private fun SharedPreferences.Editor.putDays(from: SharedPreferences) = apply {
+    for ((key, value) in from.all) if (dayKey.matches(key)) when (value) {
+        is String -> putString(key, value)
+        is Int -> putInt(key, value)
+        is Long -> putLong(key, value)
+    }
+}
+
+fun swapAccount(p: SharedPreferences, shelf: (String) -> SharedPreferences, uid: String): Boolean {
+    val owner = p.getString("owner_uid", null) ?: p.getString("synced_uid", null)
+    if (owner == null || owner == uid) {
+        p.edit().putString("owner_uid", uid).apply()
+        return false
+    }
+    check(shelf(owner).edit().clear().putDays(p).commit()) { "Couldn't set aside the previous account's days" }
+    val next = p.edit()
+    p.all.keys.filter(dayKey::matches).forEach(next::remove)
+    check(next.remove("synced_uid").putString("owner_uid", uid).putDays(shelf(uid)).commit()) { "Couldn't switch accounts" }
+    return true
+}
+
 class Store(context: Context) {
     private val app = context.applicationContext
     private val p = context.getSharedPreferences("hero", Context.MODE_PRIVATE)
@@ -231,6 +257,13 @@ class Store(context: Context) {
     var healthBehind: Boolean
         get() = p.getBoolean("health_behind", false)
         set(v) { p.edit().putBoolean("health_behind", v).apply() }
+
+    fun useAccount(uid: String): Boolean {
+        migrate()
+        return swapAccount(p, { app.getSharedPreferences("hero_$it", Context.MODE_PRIVATE) }, uid).also {
+            if (it) { Widget.refresh(app); Reminder.refresh(app) }
+        }
+    }
 
     fun day(d: LocalDate): List<Entry> { migrate(); return decode(p.getString("log_$d", "")!!) }
     fun today() = day(LocalDate.now())

@@ -1,5 +1,9 @@
 package hero.water
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import android.Manifest
 import androidx.activity.compose.BackHandler
@@ -128,9 +132,12 @@ fun Onboarding(onDone: (Profile) -> Unit) {
                 (slideOutHorizontally(tween(420, easing = FastOutSlowInEasing)) { -dir * it / 3 } + fadeOut(tween(160)))
         }, label = "step") { s ->
             val next = { if (step == s) go(Step.entries[s.ordinal + 1]) }
-            Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+            val compact = maxHeight < 640.dp
+            val pageHeight = if (s == Step.Welcome) maxHeight else maxOf(maxHeight, 600.dp * LocalDensity.current.fontScale)
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).height(pageHeight).padding(horizontal = 24.dp)) {
                 when (s) {
-                    Step.Welcome -> Welcome(next)
+                    Step.Welcome -> Welcome(compact, next)
                     Step.Buddy -> BuddyPage(p.buddy, next) { p = p.copy(buddy = it) }
                     Step.Gender -> Question("How should we size your goal?", "Bodies use water differently. This only tunes the math.") {
                         Gender.entries.forEachIndexed { i, g ->
@@ -158,6 +165,7 @@ fun Onboarding(onDone: (Profile) -> Unit) {
                     Step.Reminders -> RemindersPage(p) { on -> p = p.copy(reminders = on); next() }
                     Step.Ready -> ReadyPage(p) { onDone(p) }
                 }
+            }
             }
         }
     } }
@@ -213,13 +221,13 @@ private fun Bottom(text: String, enabled: Boolean = true, onClick: () -> Unit) {
 
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.Welcome(next: () -> Unit) {
+private fun androidx.compose.foundation.layout.ColumnScope.Welcome(compact: Boolean, next: () -> Unit) {
     var arrived by remember { mutableStateOf(false) }
     val x = remember { Animatable(-1.4f) }
     LaunchedEffect(Unit) { x.animateTo(0f, tween(1500, easing = FastOutSlowInEasing)); arrived = true }
     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
-        BoxWithConstraints(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.BottomCenter) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(if (compact) 150.dp else 240.dp), contentAlignment = Alignment.BottomCenter) {
             val w = maxWidth
             val pop by animateFloatAsState(if (arrived) 1f else 0f, spring(.45f, Spring.StiffnessLow), label = "bubble")
             Box(Modifier.align(Alignment.TopCenter).offset(x = 70.dp).graphicsLayer {
@@ -230,14 +238,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.Welcome(next: () -> U
                     Text("Meow! Thirsty?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                 }
             }
-            Cat(if (arrived) CatAnim.Idle else CatAnim.Run, Modifier.height(180.dp).offset(x = w * x.value))
+            Cat(if (arrived) CatAnim.Idle else CatAnim.Run, Modifier.height(if (compact) 105.dp else 180.dp).offset(x = w * x.value))
         }
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Bottom) {
-            Buddy.entries.forEachIndexed { i, b -> Bobbing(i) { VesselArt(b, .35f + i * .15f, Modifier.height(64.dp)) } }
+            Buddy.entries.forEachIndexed { i, b -> Bobbing(i) { VesselArt(b, .35f + i * .15f, Modifier.height(if (compact) 44.dp else 64.dp)) } }
         }
         Spacer(Modifier.weight(1f))
         if (arrived) {
-            Text("QuenchKwest", style = MaterialTheme.typography.displayLarge, modifier = Modifier.enter(0))
+            Text("QuenchKwest", autoSize = TextAutoSize.StepBased(minFontSize = 28.sp, maxFontSize = 64.sp), maxLines = 1, softWrap = false, style = MaterialTheme.typography.displayLarge, modifier = Modifier.enter(0))
             Spacer(Modifier.height(10.dp))
             Text("Every sip fills your buddy up.\nKeep them topped up and they'll keep you going.",
                 style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.enter(1))
@@ -287,7 +295,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.BuddyPage(buddy: Budd
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(b.cat, style = MaterialTheme.typography.titleMedium)
-                                Text(b.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                Text(b.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
                             }
                         }
                     }
@@ -484,22 +492,22 @@ private fun androidx.compose.foundation.layout.ColumnScope.GoalPage(p: Profile, 
         Burst(burst, listOf(p.buddy.accent, p.buddy.liquid, Color(0xFFFFC44D), Color(0xFF7FD3F7)), Modifier.fillMaxSize())
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        Stepper("−", "Decrease goal") { set(p.units.stepGoal(p.goalMl, -1)) }
+        Stepper(-1, "Decrease goal") { set(p.units.stepGoal(p.goalMl, it)) }
         Column(Modifier.width(200.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(p.units.amount(shown.value.roundToInt()), style = MaterialTheme.typography.displayLarge)
             Text("${p.units.label} a day", style = MaterialTheme.typography.bodyLarge)
         }
-        Stepper("+", "Increase goal") { set(p.units.stepGoal(p.goalMl, 1)) }
+        Stepper(1, "Increase goal") { set(p.units.stepGoal(p.goalMl, it)) }
     }
     Text("You can change this any time.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     Bottom("Sounds good", onClick = next)
 }
 
 @Composable
-fun Stepper(symbol: String, desc: String, onClick: () -> Unit) {
+fun Stepper(direction: Int, desc: String, onStep: (Int) -> Unit) {
     VelocityTiltBox(
-        onDragStep = { onClick() },
-        onClick = onClick,
+        onDragStep = onStep,
+        onClick = { onStep(direction) },
         modifier = Modifier.size(56.dp).semantics { contentDescription = desc },
     ) {
         Surface(
@@ -508,7 +516,7 @@ fun Stepper(symbol: String, desc: String, onClick: () -> Unit) {
             border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             modifier = Modifier.fillMaxSize(),
         ) {
-            Box(contentAlignment = Alignment.Center) { Text(symbol, style = MaterialTheme.typography.headlineLarge) }
+            Box(contentAlignment = Alignment.Center) { Text(if (direction < 0) "−" else "+", style = MaterialTheme.typography.headlineLarge) }
         }
     }
 }

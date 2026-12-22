@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
@@ -66,7 +67,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -174,10 +174,11 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
     var day by remember { mutableStateOf(LocalDate.now()) }
     var entries by remember { mutableStateOf(store.today()) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
-    LifecycleResumeEffect(Unit) { day = LocalDate.now(); entries = store.today(); onPauseOrDispose {} }
+    var now by remember { mutableStateOf(LocalTime.now()) }
+    LifecycleResumeEffect(Unit) { now = LocalTime.now(); day = LocalDate.now(); entries = store.today(); onPauseOrDispose {} }
     val synced = Sync.version.intValue
     LaunchedEffect(synced) { if (synced > 0) entries = store.today() }
-    LaunchedEffect(Unit) { while (true) { delay(30_000); if (LocalDate.now() != day) { day = LocalDate.now(); entries = store.today() } } }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = LocalTime.now(); if (LocalDate.now() != day) { day = LocalDate.now(); entries = store.today() } } }
     var rev by remember { mutableIntStateOf(0) }
     val history = remember(entries, rev, p.goalMl, synced, day) { store.history() }
     val streak = currentStreak(history.keys)
@@ -191,9 +192,6 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
     var editing by rememberSaveable { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
     val toasts = rememberToastStackState()
     val haptic = LocalHapticFeedback.current
-    var draggedId by remember { mutableStateOf<Long?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var customOrder by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     val total = entries.sumOf { it.effectiveMl }
     val progress = total / p.goalMl.toFloat()
@@ -229,30 +227,22 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
 
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val artHeight = (maxHeight * .34f).coerceIn(180.dp, 340.dp)
-        val visibleEntries = remember(entries, customOrder) {
-            val base = entries.reversed()
-            if (customOrder.isEmpty()) base else {
-                val rank = customOrder.withIndex().associate { it.value to it.index }
-                base.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
-            }
-        }
-        val rowHeightPx = with(LocalDensity.current) { 74.dp.toPx() }
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding()
             .then(if (showHistory || settings) Modifier.clearAndSetSemantics {} else Modifier)) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                item { Header(streak, entries.isNotEmpty(), p.dark, onToggleTheme, { settings = true }) { showHistory = true } }
+                item { Header(now.hour, day, streak, entries.isNotEmpty(), p.dark, onToggleTheme, { settings = true }) { showHistory = true } }
                 item {
                     Box(Modifier.fillMaxWidth().height(artHeight), contentAlignment = Alignment.BottomCenter) {
                         VesselArt(p.buddy, progress, Modifier.padding(bottom = 8.dp).sizeIn(maxWidth = 220.dp, maxHeight = artHeight - 20.dp).semantics {
-                            contentDescription = "${p.buddy.title}, ${(progress * 100).roundToInt()} percent full"
+                            contentDescription = "${p.buddy.title}, ${percentOf(total, p.goalMl)} percent full"
                         }, slosh = slosh, layers = remember(entries, p.goalMl) { layersOf(entries, p.goalMl) })
-                        RoamingCat(catAnim, sleepy = !awake(p), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
+                        RoamingCat(catAnim, sleepy = !awake(p, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
                             catAnim = if (awake(p)) CatAnim.Jump else CatAnim.Wake; slosh++
                         }
                         Burst(burst, listOf(p.buddy.accent, p.buddy.liquid, Color(0xFFFFC44D), Color(0xFF7FD3F7), Color(0xFFE35D8F)), Modifier.fillMaxSize())
                     }
                 }
-                item { Stats(p, total, progress) }
+                item { Stats(p, total) }
                 item {
                     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Today's sips", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
@@ -263,47 +253,9 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
                     if (entries.isEmpty()) Text("Nothing yet. Tap Add below to log your first sip.",
                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
                 }
-                itemsIndexed(visibleEntries, key = { _, e -> e.id }) { index, e ->
-                    val draggedIdx = visibleEntries.indexOfFirst { it.id == draggedId }
-                    val isDragging = draggedId == e.id
-                    val partY = when {
-                        draggedIdx < 0 || isDragging -> 0f
-                        dragOffsetY > rowHeightPx * 0.25f && index == draggedIdx + 1 -> 12f
-                        dragOffsetY < -rowHeightPx * 0.25f && index == draggedIdx - 1 -> -12f
-                        else -> 0f
-                    }
+                items(entries.reversed(), key = { it.id }) { e ->
                     SwipeDeleteCollapseRow(
                         key = e.id,
-                        isDragging = isDragging,
-                        dragOffsetY = if (isDragging) dragOffsetY else 0f,
-                        partOffsetY = partY,
-                        onDragStart = {
-                            draggedId = e.id
-                            dragOffsetY = 0f
-                            if (customOrder.isEmpty()) customOrder = visibleEntries.map { it.id }
-                        },
-                        onDragDelta = { dy ->
-                            dragOffsetY += dy
-                            val ids = visibleEntries.map { it.id }.toMutableList()
-                            val cur = ids.indexOf(e.id)
-                            if (cur >= 0) {
-                                if (dragOffsetY > rowHeightPx * 0.65f && cur < ids.lastIndex) {
-                                    ids.add(cur + 1, ids.removeAt(cur))
-                                    customOrder = ids
-                                    dragOffsetY -= rowHeightPx
-                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                } else if (dragOffsetY < -rowHeightPx * 0.65f && cur > 0) {
-                                    ids.add(cur - 1, ids.removeAt(cur))
-                                    customOrder = ids
-                                    dragOffsetY += rowHeightPx
-                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                }
-                            }
-                        },
-                        onDragEnd = {
-                            draggedId = null
-                            dragOffsetY = 0f
-                        },
                         onDelete = { remove(day, e) },
                         modifier = Modifier.animateItem(),
                     ) { triggerDelete ->
@@ -362,8 +314,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
 }
 
 @Composable
-private fun Header(streak: Int, loggedToday: Boolean, dark: Boolean, onToggleTheme: (Offset) -> Unit, openSettings: () -> Unit, openHistory: () -> Unit) {
-    val hour = LocalTime.now().hour
+private fun Header(hour: Int, day: LocalDate, streak: Int, loggedToday: Boolean, dark: Boolean, onToggleTheme: (Offset) -> Unit, openSettings: () -> Unit, openHistory: () -> Unit) {
     val hello = when { hour < 5 -> "Up late"; hour < 12 -> "Good morning"; hour < 18 -> "Good afternoon"; else -> "Good evening" }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val haptic = LocalHapticFeedback.current
@@ -371,7 +322,7 @@ private fun Header(streak: Int, loggedToday: Boolean, dark: Boolean, onToggleThe
     Row(Modifier.padding(start = 24.dp, end = 12.dp, top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             DecodeText(hello, style = MaterialTheme.typography.titleLarge)
-            Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d")), style = MaterialTheme.typography.bodyMedium)
+            Text(day.format(DateTimeFormatter.ofPattern("EEEE, MMM d")), style = MaterialTheme.typography.bodyMedium)
         }
         val bump = remember { Animatable(1f) }
         LaunchedEffect(streak, loggedToday) { if (loggedToday) { bump.snapTo(1.25f); bump.animateTo(1f, spring(.35f, Spring.StiffnessMediumLow)) } }
@@ -772,14 +723,13 @@ private fun HealthCard(store: Store) {
 }
 
 @Composable
-private fun Stats(p: Profile, total: Int, progress: Float) {
-    val pctValue = (progress * 100).roundToInt().let { if (p.goalMl - total > 0) it.coerceAtMost(99) else it }
+private fun Stats(p: Profile, total: Int) {
     val remaining = p.goalMl - total
     val left = if (p.units == Units.FlOz && remaining < Units.FlOz.toMl(1)) "less than 1 fl oz to go" else "${p.units.format(remaining)} to go"
     val status = if (remaining <= 0) "Goal reached! ${p.buddy.cat} is purring." else "${p.units.amount(total)} of ${p.units.format(p.goalMl)} · $left"
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         NumberOdometer(
-            "$pctValue%",
+            "${percentOf(total, p.goalMl)}%",
             style = MaterialTheme.typography.displayLarge.copy(color = MaterialTheme.colorScheme.primary),
             modifier = Modifier.clearAndSetSemantics { contentDescription = "${p.units.format(total)} of ${p.units.format(p.goalMl)}" },
         )

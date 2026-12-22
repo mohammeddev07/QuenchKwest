@@ -80,7 +80,6 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import androidx.compose.ui.platform.LocalConfiguration
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 fun fillColor(b: Buddy) = if (b == Buddy.Milk) b.accent else b.liquid
@@ -382,7 +381,7 @@ private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<En
         Text(d.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")), style = MaterialTheme.typography.titleLarge)
         val goal = stat?.goal ?: p.goalMl
         val ml = stat?.ml ?: 0
-        Text("${p.units.amount(ml)} of ${p.units.format(goal)} · ${(ml * 100f / goal).roundToInt()}%" + if (stat?.hit == true) " · goal hit" else "",
+        Text("${p.units.amount(ml)} of ${p.units.format(goal)} · ${percentOf(ml, goal)}%" + if (stat?.hit == true) " · goal hit" else "",
             style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(10.dp))
         val f by animateFloatAsState((ml / goal.toFloat()).coerceIn(0f, 1f), spring(.8f, Spring.StiffnessLow), label = "bar")
