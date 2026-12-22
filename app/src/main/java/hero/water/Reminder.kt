@@ -90,29 +90,26 @@ class Reminder : BroadcastReceiver() {
             alarms.set(if (allowed) AlarmManager.RTC_WAKEUP else AlarmManager.RTC, maxOf(due, earliest).toInstant().toEpochMilli(), alarm)
         }
 
-        fun post(c: Context, test: Boolean = false) {
+        fun post(c: Context) {
             val store = Store(c)
             val p = store.profile()
             val today = store.today()
-            val (title, text) = if (test) "QuenchKwest sound check" to "This is a test. Your drink log hasn’t changed."
-                else nudge(p, today.sumOf { it.effectiveMl }, currentStreak(store.logs().keys))
+            val (title, text) = nudge(p, today.sumOf { it.effectiveMl }, currentStreak(store.logs().keys))
             val manager = c.getSystemService(NotificationManager::class.java)
             val notification = Notification.Builder(c, channel(c))
                 .setSmallIcon(R.drawable.ic_notif_droplet).setColor(p.buddy.accent.toArgb())
                 .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
                 .setAutoCancel(true).setContentTitle(title).setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))
-            if (!test) {
-                val ml = nudgeAmount(p, today)
-                val log = PendingIntent.getBroadcast(c, 1, Intent(c, Reminder::class.java).setAction(DRINK).putExtra("ml", ml),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_ONE_SHOT)
-                notification.addAction(Notification.Action.Builder(null, "+ ${p.units.format(ml)} water", log).build())
-                val now = ZonedDateTime.now()
-                val bed = now.toLocalDate().atTime(p.sleep).atZone(now.zone).let { if (it <= now) it.plusDays(1) else it }
-                val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-                notification.setTimeoutAfter(java.time.Duration.between(now, minOf(bed, midnight, now.plusHours(1))).toMillis())
-            } else notification.setTimeoutAfter(8000)
-            if (manager.areNotificationsEnabled()) manager.notify(if (test) 2 else ID, notification.build())
+            val ml = nudgeAmount(p, today)
+            val log = PendingIntent.getBroadcast(c, 1, Intent(c, Reminder::class.java).setAction(DRINK).putExtra("ml", ml),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_ONE_SHOT)
+            notification.addAction(Notification.Action.Builder(null, "+ ${p.units.format(ml)} water", log).build())
+            val now = ZonedDateTime.now()
+            val bed = now.toLocalDate().atTime(p.sleep).atZone(now.zone).let { if (it <= now) it.plusDays(1) else it }
+            val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+            notification.setTimeoutAfter(java.time.Duration.between(now, minOf(bed, midnight, now.plusHours(1))).toMillis())
+            if (manager.areNotificationsEnabled()) manager.notify(ID, notification.build())
         }
     }
 }

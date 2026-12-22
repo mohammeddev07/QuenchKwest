@@ -16,6 +16,7 @@ import org.json.JSONException
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -117,10 +118,10 @@ fun AppUpdates() {
                             ctx.startActivity(Intent(Intent.ACTION_VIEW, result.release.apkUrl.toUri()))
                             launchFailed = false
                         } catch (_: ActivityNotFoundException) { launchFailed = true }
-                    }) { Text("Download update", style = MaterialTheme.typography.labelLarge) }
+                    }, contentPadding = PaddingValues(0.dp)) { Text("Download update", style = MaterialTheme.typography.labelLarge) }
                     if (launchFailed) Text("A browser is needed to open the download.", color = MaterialTheme.colorScheme.error)
                 } else if (result != UpdateState.Checking) {
-                    TextButton({ state = UpdateState.Checking; attempt++ }) {
+                    TextButton({ state = UpdateState.Checking; attempt++ }, contentPadding = PaddingValues(0.dp)) {
                         Text(if (result == UpdateState.Current) "Check again" else "Retry", style = MaterialTheme.typography.labelLarge)
                     }
                 }
