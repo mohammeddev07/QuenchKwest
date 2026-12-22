@@ -249,19 +249,6 @@ class ModelTest {
         assertTrue(velocitySpinDegrees(1000f) > velocitySpinDegrees(200f))
         assertEquals(-42f, velocitySpinDegrees(-10_000f), 1e-4f)
         assertEquals(42f, velocitySpinDegrees(10_000f), 1e-4f)
-
-        val leftY = liquidSloshWaveY(0f, 50f, 20f, 0f, 0f)
-        val rightY = liquidSloshWaveY(1f, 50f, 20f, 0f, 0f)
-        assertEquals(40f, leftY, 1e-4f)
-        assertEquals(60f, rightY, 1e-4f)
-
-        val (offsetAbove, pivotAbove) = originTransform(
-            androidx.compose.ui.geometry.Rect(40f, 1700f, 240f, 1820f),
-            androidx.compose.ui.unit.IntSize(400, 300),
-            androidx.compose.ui.unit.IntSize(1080, 2000),
-        )
-        assertTrue(offsetAbove.y < 1700)
-        assertEquals(1f, pivotAbove.pivotFractionY, 1e-4f)
     }
 
     @Test fun motionCraftHelpers() {
@@ -276,13 +263,6 @@ class ModelTest {
         val (cEnd, tEnd) = checkmarkPhases(1f)
         assertEquals(1f, cEnd, 1e-3f)
         assertEquals(1f, tEnd, 1e-3f)
-
-        val (centerScale, centerBlur, centerAlpha) = carouselDepthMetrics(0f)
-        val (sideScale, sideBlur, sideAlpha) = carouselDepthMetrics(1f)
-        assertEquals(1f, centerScale, 1e-4f)
-        assertEquals(0f, centerBlur, 1e-4f)
-        assertEquals(1f, centerAlpha, 1e-4f)
-        assertTrue(sideScale < centerScale && sideBlur > 0f && sideAlpha < centerAlpha)
 
         val stack = ToastStackState()
         val id1 = stack.show("First")

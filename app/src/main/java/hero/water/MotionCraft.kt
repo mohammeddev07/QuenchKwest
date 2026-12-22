@@ -17,7 +17,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,7 +27,6 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -39,9 +37,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,7 +55,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -80,9 +74,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -117,14 +108,6 @@ internal fun checkmarkPhases(progress: Float): Pair<Float, Float> {
     val circle = (p / 0.55f).coerceIn(0f, 1f)
     val tick = ((p - 0.52f) / 0.48f).coerceIn(0f, 1f)
     return circle to tick
-}
-
-internal fun carouselDepthMetrics(pageOffset: Float): Triple<Float, Float, Float> {
-    val dist = abs(pageOffset).coerceIn(0f, 1.5f)
-    val scale = (1f - 0.16f * dist.coerceAtMost(1f)).coerceIn(0.8f, 1f)
-    val blurDp = (dist.coerceAtMost(1f) * 3.5f)
-    val alpha = (1f - 0.30f * dist.coerceAtMost(1f)).coerceIn(0.65f, 1f)
-    return Triple(scale, blurDp, alpha)
 }
 
 @Composable
@@ -228,80 +211,6 @@ fun CheckmarkDraw(
             drawnTick.rewind()
             measure.getSegment(0f, measure.length * tickP, drawnTick, true)
             drawPath(drawnTick, color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-    }
-}
-
-@Composable
-fun AvatarFanOut(
-    current: Buddy,
-    onPick: (Buddy) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptic = LocalHapticFeedback.current
-    var fanned by remember { mutableStateOf(false) }
-    val spread by animateFloatAsState(if (fanned) 1f else 0f, spring(0.58f, Spring.StiffnessMediumLow), label = "fan")
-    val ordered = remember(current) { listOf(current) + Buddy.entries.filter { it != current } }
-    val avatarSize = 36.dp
-    val collapsedStep = 14.dp
-    val expandedStep = 42.dp
-    val step = collapsedStep + (expandedStep - collapsedStep) * spread
-    val totalW = avatarSize + step * (ordered.size - 1)
-
-    Box(
-        modifier
-            .width(totalW)
-            .height(44.dp)
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        when (event.type) {
-                            PointerEventType.Enter, PointerEventType.Move -> fanned = true
-                            PointerEventType.Exit -> fanned = false
-                            else -> {}
-                        }
-                    }
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        ordered.forEachIndexed { index, buddy ->
-            val selected = buddy == current
-            val xOff = step * index
-            val tilt = ((index - (ordered.size - 1) / 2f) * 6f) * spread
-            val lift = (-3f * spread * if (selected) 1.2f else 0.7f)
-            Surface(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    if (!fanned) {
-                        fanned = true
-                    } else {
-                        onPick(buddy)
-                        fanned = false
-                    }
-                },
-                modifier = Modifier
-                    .offset(x = xOff)
-                    .zIndex((ordered.size - index).toFloat())
-                    .size(avatarSize)
-                    .graphicsLayer {
-                        rotationZ = tilt
-                        translationY = lift * density
-                    }
-                    .semantics { contentDescription = "${buddy.cat} (${buddy.title})" },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(
-                    if (selected) 2.dp else 1.5.dp,
-                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                ),
-                shadowElevation = if (fanned) 4.dp else 1.dp,
-            ) {
-                Box(Modifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.Center) {
-                    VesselArt(buddy, 0.7f, Modifier.height(24.dp))
-                }
-            }
         }
     }
 }
@@ -496,11 +405,11 @@ fun SwipeDeleteCollapseRow(
         Box(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 6.dp),
+                .padding(horizontal = 24.dp, vertical = 4.dp),
         ) {
             val revealedPx = (-swipeX.value).coerceAtLeast(0f)
             if (revealedPx > 2f) {
-                val stretchW = with(density) { revealedPx.toDp() }.coerceAtLeast(48.dp)
+                val stretchW = with(density) { revealedPx.toDp() }.coerceAtLeast(20.dp)
                 val ready = revealedPx >= deleteThresholdPx
                 val actionScale by animateFloatAsState(if (ready) 1.16f else 0.92f, spring(0.5f, Spring.StiffnessMedium), label = "actS")
                 Box(Modifier.matchParentSize()) {
@@ -515,8 +424,10 @@ fun SwipeDeleteCollapseRow(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            if (ready) "Delete" else "×",
+                            "Delete",
                             color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.graphicsLayer {
                                 scaleX = actionScale
@@ -571,57 +482,6 @@ fun SwipeDeleteCollapseRow(
             ) {
                 content(::triggerDelete)
             }
-        }
-    }
-}
-
-@Composable
-fun <T> DepthCarousel(
-    items: List<T>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    itemContent: @Composable (item: T, selected: Boolean) -> Unit,
-) {
-    val pagerState = rememberPagerState(initialPage = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))) { items.size }
-    val scope = rememberCoroutineScope()
-    val currentOnSelect by rememberUpdatedState(onSelect)
-
-    LaunchedEffect(selectedIndex) {
-        if (selectedIndex in items.indices && pagerState.currentPage != selectedIndex) {
-            pagerState.animateScrollToPage(selectedIndex)
-        }
-    }
-    LaunchedEffect(pagerState.settledPage) {
-        if (pagerState.settledPage != selectedIndex && pagerState.settledPage in items.indices) {
-            currentOnSelect(pagerState.settledPage)
-        }
-    }
-
-    HorizontalPager(
-        state = pagerState,
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 72.dp),
-        pageSpacing = 12.dp,
-    ) { page ->
-        val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-        val (scale, blurDp, alpha) = carouselDepthMetrics(pageOffset)
-        val isCenter = page == pagerState.currentPage
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    this.alpha = alpha
-                }
-                .then(if (blurDp > 0.25f) Modifier.blur(blurDp.dp) else Modifier)
-                .clickable(role = Role.RadioButton) {
-                    if (!isCenter) scope.launch { pagerState.animateScrollToPage(page) }
-                    currentOnSelect(page)
-                },
-        ) {
-            itemContent(items[page], isCenter)
         }
     }
 }
