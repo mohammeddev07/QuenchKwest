@@ -57,7 +57,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
-    override fun onStart() { super.onStart(); Sync.start(this); Health.catchUp(this) }
+    override fun onStart() { super.onStart(); Sync.start(this); Health.catchUp(this); Watch.catchUp(this) }
     override fun onStop() { super.onStop(); Sync.stop() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,7 +111,7 @@ val NightLine = Color(0xFF2E384B)
 
 val LocalDarkTheme = compositionLocalOf { false }
 
-private fun outfit(w: Int) = Font(R.font.outfit, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+private fun outfit(w: Int) = Font(hero.water.shared.R.font.outfit, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 val Outfit = FontFamily(outfit(400), outfit(500), outfit(600), outfit(700), outfit(800))
 
 @Composable

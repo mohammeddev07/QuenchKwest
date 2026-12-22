@@ -82,14 +82,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class Step { Welcome, Buddy, Gender, Weight, Mouthful, Activity, Climate, Schedule, Goal, Reminders, Ready }
 
-val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
 @Composable
 fun Onboarding(onDone: (Profile) -> Unit) {
