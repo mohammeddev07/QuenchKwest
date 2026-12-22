@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -96,10 +97,13 @@ fun InkRevealHost(
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     var job by remember { mutableStateOf<Job?>(null) }
 
+    val currentDark by rememberUpdatedState(dark)
+    val currentOnToggle by rememberUpdatedState(onToggle)
+
     fun toggle(origin: Offset) {
-        val nextDark = !dark
+        val nextDark = !currentDark
         if (calm || rootSize.width <= 0 || rootSize.height <= 0) {
-            onToggle(nextDark)
+            currentOnToggle(nextDark)
             return
         }
         job?.cancel()
@@ -110,7 +114,7 @@ fun InkRevealHost(
             revealDark = nextDark
             revealSeed = (revealSeed + 2.39996f) % 62.83185f
             progress.snapTo(0f)
-            onToggle(nextDark)
+            currentOnToggle(nextDark)
             progress.animateTo(1f, tween(720, easing = InkEasing))
             snapshot = null
         }

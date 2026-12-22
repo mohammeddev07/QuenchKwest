@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.selected
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -68,6 +69,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -80,7 +83,6 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import androidx.compose.ui.platform.LocalConfiguration
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 fun fillColor(b: Buddy) = if (b == Buddy.Milk) b.accent else b.liquid
@@ -91,10 +93,12 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
     val today = LocalDate.now()
     var selected by rememberSaveable { mutableStateOf(today) }
     val month = YearMonth.from(selected)
+    val streak = remember(history, today) { streakOf(history.keys, today) }
     fun moveMonth(delta: Long) {
         selected = dateInMonth(selected, month.plusMonths(delta), today)
     }
     var rev by remember { mutableIntStateOf(0) }
+    var showInsights by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
     var adding by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val snack = remember { SnackbarHostState() }
@@ -118,13 +122,17 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                .then(if (showInsights) Modifier.clearAndSetSemantics {} else Modifier)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton("Back", onBack) { Chevron(left = true) }
                     Text("History", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    TextButton({ showInsights = true }) {
+                        Text("Insights", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+                    }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                    StreakCard(p, history.keys, today, Modifier.padding(horizontal = 20.dp).enter(0))
+                    StreakCard(p, streak, history.keys, today, Modifier.padding(horizontal = 20.dp).enter(0))
                     Spacer(Modifier.height(16.dp))
                     Card(Modifier.enter(1)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -141,7 +149,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
                         AnimatedContent(month, transitionSpec = {
                             val dir = if (targetState > initialState) 1 else -1
                             (slideInHorizontally(tween(320)) { dir * it / 2 } + fadeIn(tween(240))) togetherWith (slideOutHorizontally(tween(320)) { -dir * it / 2 } + fadeOut(tween(160)))
-                        }, label = "month") { m -> MonthGrid(p, m, history, today, selected) { selected = it } }
+                        }, label = "month") { m -> MonthGrid(p, m, history, streak.frozen, today, selected) { selected = it } }
                         Spacer(Modifier.height(12.dp))
                         MonthStats(month, history, p.units)
                     }
@@ -153,6 +161,11 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
                 LogFeedback(snack)
             }
         }
+    }
+    AnimatedVisibility(showInsights, enter = slideInHorizontally(tween(380)) { it }, exit = slideOutHorizontally(tween(320)) { it }) {
+        val logs = remember(history, rev) { store.logs() }
+        InsightsPage(p, remember(logs, today) { insightsOf(logs, today) },
+            remember(logs, streak, today) { catDiary(logs, store::goalOn, streak.frozen, today) }) { showInsights = false }
     }
 
     adding?.let { d ->
@@ -178,7 +191,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
 }
 
 @Composable
-private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     Surface(modifier.padding(horizontal = 20.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
         Column(Modifier.padding(16.dp)) { content() }
     }
@@ -217,9 +230,7 @@ fun Chevron(left: Boolean, color: Color = MaterialTheme.colorScheme.onSurface) =
 
 
 @Composable
-private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, modifier: Modifier) {
-    val streak = currentStreak(logged, today)
-    val best = bestStreak(logged)
+private fun StreakCard(p: Profile, streak: Streak, logged: Set<LocalDate>, today: LocalDate, modifier: Modifier) {
     val doneToday = today in logged
     val dark = LocalDarkTheme.current
     val warmBg = if (dark) Color(0xFF2E1E14) else Color(0xFFFFE9D6)
@@ -229,23 +240,23 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = warmBg) {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Flame(lit = doneToday || streak > 0, Modifier.size(56.dp))
+                Flame(lit = doneToday || streak.current > 0, Modifier.size(56.dp))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        RollingNumber(streak, MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 50.sp, color = warmInk))
+                        RollingNumber(streak.current, MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp, lineHeight = 50.sp, color = warmInk))
                         Text(" day streak", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
                     }
                     Text(
                         when {
                             doneToday -> "Logged today. ${p.buddy.cat} is proud."
-                            streak > 0 -> "Log a drink today to keep it going."
+                            streak.current > 0 -> "Log a drink today to keep it going."
                             else -> "Log a drink to start a streak."
                         }, style = MaterialTheme.typography.bodyMedium,
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$best", style = MaterialTheme.typography.titleLarge)
+                    Text("${streak.best}", style = MaterialTheme.typography.titleLarge)
                     Text("best", style = MaterialTheme.typography.labelMedium.copy(color = muted))
                 }
             }
@@ -255,6 +266,7 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
                 for (i in 0..6) {
                     val d = monday.plusDays(i.toLong())
                     val on = d in logged
+                    val iced = d in streak.frozen
                     val s by animateFloatAsState(if (on) 1f else .0f, spring(.45f, Spring.StiffnessLow), label = "tick")
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(d.dayOfWeek.getDisplayName(TextStyle.NARROW, LocalConfiguration.current.locales[0]), style = MaterialTheme.typography.labelMedium.copy(color = if (d == today) onSurface else muted))
@@ -263,10 +275,38 @@ private fun StreakCard(p: Profile, logged: Set<LocalDate>, today: LocalDate, mod
                             .then(if (d == today) Modifier.border(2.dp, warmInk, CircleShape) else Modifier), contentAlignment = Alignment.Center) {
                             Box(Modifier.size(34.dp * s).clip(CircleShape).background(Color(0xFFFF8A3D)))
                             if (on) CheckmarkDraw(visible = true, color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            if (iced) Snowflake(Modifier.size(18.dp).semantics { contentDescription = "Streak freeze used" })
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Snowflake(Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when (streak.freezes) {
+                        0 -> "Log 7 days in a row to earn a streak freeze."
+                        1 -> "1 streak freeze ready for a missed day."
+                        else -> "${streak.freezes} streak freezes ready for missed days."
+                    }, style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun Snowflake(modifier: Modifier) {
+    val ink = if (LocalDarkTheme.current) Color(0xFF8FD0F5) else Color(0xFF1F78B4)
+    Canvas(modifier) {
+        val r = size.minDimension / 2
+        val stroke = size.minDimension * .09f
+        for (arm in 0 until 6) rotate(arm * 60f) {
+            drawLine(ink, center, Offset(center.x, center.y - r * .92f), stroke, StrokeCap.Round)
+            val fork = Offset(center.x, center.y - r * .52f)
+            drawLine(ink, fork, Offset(center.x - r * .26f, center.y - r * .8f), stroke, StrokeCap.Round)
+            drawLine(ink, fork, Offset(center.x + r * .26f, center.y - r * .8f), stroke, StrokeCap.Round)
         }
     }
 }
@@ -299,7 +339,7 @@ fun RollingNumber(n: Int, style: androidx.compose.ui.text.TextStyle) = NumberOdo
 
 
 @Composable
-private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>, today: LocalDate, selected: LocalDate, pick: (LocalDate) -> Unit) {
+private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>, frozen: Set<LocalDate>, today: LocalDate, selected: LocalDate, pick: (LocalDate) -> Unit) {
     val lead = m.atDay(1).dayOfWeek.value - 1
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth()) {
@@ -316,7 +356,7 @@ private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>
                     Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                         if (dayNum in 1..m.lengthOfMonth()) {
                             val d = m.atDay(dayNum)
-                            DayCell(d, history[d], p.units, fillColor(p.buddy), p.buddy.accent, d == today, d == selected, d > today) { pick(d) }
+                            DayCell(d, history[d], d in frozen, p.units, fillColor(p.buddy), p.buddy.accent, d == today, d == selected, d > today) { pick(d) }
                         }
                     }
                 }
@@ -326,7 +366,7 @@ private fun MonthGrid(p: Profile, m: YearMonth, history: Map<LocalDate, DayStat>
 }
 
 @Composable
-private fun DayCell(d: LocalDate, stat: DayStat?, units: Units, liquid: Color, accent: Color, isToday: Boolean, isSelected: Boolean, future: Boolean, onClick: () -> Unit) {
+private fun DayCell(d: LocalDate, stat: DayStat?, frozen: Boolean, units: Units, liquid: Color, accent: Color, isToday: Boolean, isSelected: Boolean, future: Boolean, onClick: () -> Unit) {
     val fill by animateFloatAsState((stat?.fraction ?: 0f).coerceIn(0f, 1f), spring(.7f, Spring.StiffnessVeryLow), label = "dayfill")
     val ring by animateDpAsState(if (isSelected) 2.5.dp else 0.dp, spring(.5f), label = "ring")
     val dark = LocalDarkTheme.current
@@ -340,7 +380,7 @@ private fun DayCell(d: LocalDate, stat: DayStat?, units: Units, liquid: Color, a
     }
     Box(Modifier.fillMaxSize().padding(3.dp).clip(CircleShape)
         .clickable(enabled = !future, onClick = onClick)
-        .semantics { selected = isSelected; contentDescription = "${d.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))}: ${units.format(stat?.ml ?: 0)}" },
+        .semantics { selected = isSelected; contentDescription = "${d.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))}: ${units.format(stat?.ml ?: 0)}" + if (frozen) ", streak freeze used" else "" },
         contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2
@@ -354,6 +394,7 @@ private fun DayCell(d: LocalDate, stat: DayStat?, units: Units, liquid: Color, a
         }
         Text("${d.dayOfMonth}", style = MaterialTheme.typography.labelMedium.copy(
             fontSize = 14.sp, color = when { future -> muted.copy(alpha = .5f); else -> onSurface }))
+        if (frozen) Snowflake(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(11.dp))
     }
 }
 
@@ -382,7 +423,7 @@ private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<En
         Text(d.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")), style = MaterialTheme.typography.titleLarge)
         val goal = stat?.goal ?: p.goalMl
         val ml = stat?.ml ?: 0
-        Text("${p.units.amount(ml)} of ${p.units.format(goal)} · ${(ml * 100f / goal).roundToInt()}%" + if (stat?.hit == true) " · goal hit" else "",
+        Text("${p.units.amount(ml)} of ${p.units.format(goal)} · ${percentOf(ml, goal)}%" + if (stat?.hit == true) " · goal hit" else "",
             style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(10.dp))
         val f by animateFloatAsState((ml / goal.toFloat()).coerceIn(0f, 1f), spring(.8f, Spring.StiffnessLow), label = "bar")

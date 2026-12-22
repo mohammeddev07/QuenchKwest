@@ -1,5 +1,19 @@
 package hero.water
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import kotlinx.coroutines.Job
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -85,6 +99,22 @@ internal fun magneticOffset(pointer: Offset, size: IntSize, maxPx: Float): Offse
 
 internal fun velocitySpinDegrees(velocityPxPerSec: Float): Float =
     (velocityPxPerSec * 0.022f).coerceIn(-42f, 42f)
+
+@Composable
+private fun Modifier.buttonAccess(enabled: Boolean, shape: Shape, onTap: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    return semantics(mergeDescendants = true) {
+        role = Role.Button
+        if (!enabled) disabled()
+        onClick { if (enabled) onTap(); enabled }
+    }.onKeyEvent {
+        val activates = it.key == Key.Enter || it.key == Key.NumPadEnter || it.key == Key.DirectionCenter || it.key == Key.Spacebar
+        if (enabled && activates && it.type == KeyEventType.KeyUp) onTap()
+        enabled && activates
+    }.focusable(enabled, source)
+        .then(if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, shape) else Modifier)
+}
 
 @Composable
 fun MagneticButton(
@@ -201,7 +231,8 @@ fun MagneticButton(
                 rotationZ = spin
                 rotationY = tiltY
                 cameraDistance = 12f * density.density
-            },
+            }
+            .buttonAccess(enabled, RoundedCornerShape(30.dp)) { currentClick() },
     ) {
         val bg = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
         val fg = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -211,7 +242,6 @@ fun MagneticButton(
                 .heightIn(min = 60.dp)
                 .clip(RoundedCornerShape(30.dp))
                 .background(bg)
-                .semantics { role = Role.Button }
                 .padding(horizontal = 24.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -252,6 +282,7 @@ fun ProgressMorphButton(
 
     var phase by remember { mutableStateOf(ProgressButtonPhase.Idle) }
     val barProgress = remember { Animatable(0f) }
+    var animation by remember { mutableStateOf<Job?>(null) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var leanTarget by remember { mutableStateOf(Offset.Zero) }
     var pressed by remember { mutableStateOf(false) }
@@ -280,9 +311,9 @@ fun ProgressMorphButton(
             currentClick()
             return
         }
-        if (phase != ProgressButtonPhase.Idle) return
         currentClick()
-        scope.launch {
+        animation?.cancel()
+        animation = scope.launch {
             phase = ProgressButtonPhase.Filling
             barProgress.snapTo(0f)
             barProgress.animateTo(1f, tween(380, easing = CubicBezierEasing(0.22f, 0.9f, 0.35f, 1f)))
@@ -414,7 +445,8 @@ fun ProgressMorphButton(
                 rotationZ = spin
                 rotationY = tiltY
                 cameraDistance = 12f * density.density
-            },
+            }
+            .buttonAccess(enabled, RoundedCornerShape(30.dp), ::triggerLocal),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -622,7 +654,8 @@ fun VelocityTiltBox(
                 scaleX = scale
                 scaleY = scale
                 rotationZ = spin
-            },
+            }
+            .buttonAccess(true, CircleShape) { currentClick() },
         content = content,
     )
 }

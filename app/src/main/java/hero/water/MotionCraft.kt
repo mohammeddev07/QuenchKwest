@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -21,7 +20,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -348,12 +346,6 @@ fun ToastStack(
 @Composable
 fun SwipeDeleteCollapseRow(
     key: Any,
-    isDragging: Boolean,
-    dragOffsetY: Float,
-    partOffsetY: Float,
-    onDragStart: () -> Unit,
-    onDragDelta: (Float) -> Unit,
-    onDragEnd: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable (triggerDelete: () -> Unit) -> Unit,
@@ -367,9 +359,6 @@ fun SwipeDeleteCollapseRow(
     var collapsing by remember(key) { mutableStateOf(false) }
     var crossed by remember(key) { mutableStateOf(false) }
     val currentDelete by rememberUpdatedState(onDelete)
-    val currentDragStart by rememberUpdatedState(onDragStart)
-    val currentDragDelta by rememberUpdatedState(onDragDelta)
-    val currentDragEnd by rememberUpdatedState(onDragEnd)
 
     fun triggerDelete() {
         if (collapsing) return
@@ -382,20 +371,14 @@ fun SwipeDeleteCollapseRow(
     }
 
     val foldProgress by animateFloatAsState(if (collapsing) 1f else 0f, tween(250, easing = FastOutSlowInEasing), label = "fold")
-    val liftScale by animateFloatAsState(if (isDragging) 1.035f else 1f, spring(0.6f, Spring.StiffnessMediumLow), label = "liftS")
-    val liftShadow by animateDpAsState(if (isDragging) 14.dp else 0.dp, spring(0.6f, Spring.StiffnessMediumLow), label = "liftSh")
-    val smoothPart by animateFloatAsState(partOffsetY, spring(0.68f, Spring.StiffnessMediumLow), label = "partY")
 
     AnimatedVisibility(
         visible = !collapsing,
         enter = expandVertically(),
         exit = shrinkVertically(tween(260, easing = FastOutSlowInEasing)) + fadeOut(tween(200)),
         modifier = modifier
-            .zIndex(if (isDragging) 10f else 0f)
             .graphicsLayer {
-                translationY = if (isDragging) dragOffsetY else smoothPart
-                scaleX = liftScale
-                scaleY = liftScale * (1f - 0.65f * foldProgress)
+                scaleY = 1f - 0.65f * foldProgress
                 rotationX = -32f * foldProgress
                 alpha = 1f - foldProgress
                 transformOrigin = TransformOrigin(0.5f, 0f)
@@ -441,23 +424,9 @@ fun SwipeDeleteCollapseRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .offset { IntOffset(swipeX.value.roundToInt(), 0) }
-                    .pointerInput(key) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                currentDragStart()
-                            },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                currentDragDelta(amount.y)
-                            },
-                            onDragEnd = { currentDragEnd() },
-                            onDragCancel = { currentDragEnd() },
-                        )
-                    }
                     .draggable(
                         orientation = Orientation.Horizontal,
-                        enabled = !isDragging && !collapsing,
+                        enabled = !collapsing,
                         state = rememberDraggableState { dx ->
                             val next = (swipeX.value + dx).coerceIn(-maxSwipePx, 0f)
                             val nowCrossed = -next >= deleteThresholdPx
@@ -478,7 +447,6 @@ fun SwipeDeleteCollapseRow(
                     ),
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = liftShadow,
             ) {
                 content(::triggerDelete)
             }

@@ -53,8 +53,8 @@ class ModelTest {
         assertEquals(3, currentStreak(days, t))
         assertEquals(4, currentStreak(days + t, t))
         assertEquals(0, currentStreak(setOf(t.minusDays(2)), t))
-        assertEquals(3, bestStreak(days))
-        assertEquals(0, bestStreak(emptySet()))
+        assertEquals(3, streakOf(days, t).best)
+        assertEquals(0, streakOf(emptySet(), t).best)
     }
 
     @Test fun export() {
@@ -148,6 +148,15 @@ class ModelTest {
 
     @Test fun widget() = assertEquals(WidgetState(62, "1,360 of 2,200 ml", "+ 250 ml water"),
         widgetState(Profile(goalMl = 2200), 1360, Drink.Water, 250))
+
+    @Test fun percentStaysBelowOneHundredUntilTheGoalIsMet() {
+        assertEquals(0, percentOf(0, 2200))
+        assertEquals(62, percentOf(1360, 2200))
+        assertEquals(99, percentOf(2195, 2200))
+        assertEquals(100, percentOf(2200, 2200))
+        assertEquals(150, percentOf(3300, 2200))
+        assertEquals(99, widgetState(Profile(goalMl = 2200), 2195, Drink.Water, 250).percent)
+    }
 
     @Test fun switchingUnits() {
         assertEquals(237, Units.FlOz.adopt(250)); assertEquals(250, Units.Ml.adopt(237))
