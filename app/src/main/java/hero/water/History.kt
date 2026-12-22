@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.selected
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -69,6 +70,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -96,6 +98,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
         selected = dateInMonth(selected, month.plusMonths(delta), today)
     }
     var rev by remember { mutableIntStateOf(0) }
+    var showInsights by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
     var adding by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val snack = remember { SnackbarHostState() }
@@ -119,10 +122,14 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                .then(if (showInsights) Modifier.clearAndSetSemantics {} else Modifier)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton("Back", onBack) { Chevron(left = true) }
                     Text("History", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    TextButton({ showInsights = true }) {
+                        Text("Insights", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+                    }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                     StreakCard(p, streak, history.keys, today, Modifier.padding(horizontal = 20.dp).enter(0))
@@ -155,6 +162,11 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
             }
         }
     }
+    AnimatedVisibility(showInsights, enter = slideInHorizontally(tween(380)) { it }, exit = slideOutHorizontally(tween(320)) { it }) {
+        val logs = remember(history, rev) { store.logs() }
+        InsightsPage(p, remember(logs, today) { insightsOf(logs, today) },
+            remember(logs, streak, today) { catDiary(logs, store::goalOn, streak.frozen, today) }) { showInsights = false }
+    }
 
     adding?.let { d ->
         val (drink, ml) = store.last
@@ -179,7 +191,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
 }
 
 @Composable
-private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     Surface(modifier.padding(horizontal = 20.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
         Column(Modifier.padding(16.dp)) { content() }
     }
@@ -275,8 +287,8 @@ private fun StreakCard(p: Profile, streak: Streak, logged: Set<LocalDate>, today
                 Text(
                     when (streak.freezes) {
                         0 -> "Log 7 days in a row to earn a streak freeze."
-                        1 -> "1 streak freeze ready. It covers a missed day."
-                        else -> "${streak.freezes} streak freezes ready. Each covers a missed day."
+                        1 -> "1 streak freeze ready for a missed day."
+                        else -> "${streak.freezes} streak freezes ready for missed days."
                     }, style = MaterialTheme.typography.bodyMedium,
                 )
             }
