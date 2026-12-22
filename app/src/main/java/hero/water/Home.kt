@@ -593,7 +593,7 @@ private fun SettingsPage(p: Profile, store: Store, onProfile: (Profile) -> Unit,
                 }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Drink reminders", style = MaterialTheme.typography.titleMedium)
-                        Text("Only when you’re behind pace. Each drink gives you 2 quiet hours.", style = MaterialTheme.typography.bodyMedium)
+                        Text("Only when you’re behind pace, timed around when you usually drink. Each drink gives you 2 quiet hours.", style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.width(12.dp))
                     Switch(active, null, colors = SwitchDefaults.colors(uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,

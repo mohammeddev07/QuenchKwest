@@ -77,7 +77,8 @@ class Reminder : BroadcastReceiver() {
             val yesterday = store.day(now.toLocalDate().minusDays(1))
             val prefs = c.getSharedPreferences("reminder", Context.MODE_PRIVATE)
             val last = prefs.getLong("sent", 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
-            fun next(sent: Instant?) = nextReminder(p, now, today, yesterday, sent)
+            val usual = usualTimes(store.recentDays(now.toLocalDate()))
+            fun next(sent: Instant?) = nextReminder(p, now, today, yesterday, sent, usual)
             var due = next(last) ?: return
             val allowed = enabled(c)
             if (deliver && due <= now && allowed) {

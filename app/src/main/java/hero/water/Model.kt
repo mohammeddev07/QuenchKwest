@@ -267,6 +267,7 @@ class Store(context: Context) {
 
     fun day(d: LocalDate): List<Entry> { migrate(); return decode(p.getString("log_$d", "")!!) }
     fun today() = day(LocalDate.now())
+    fun recentDays(today: LocalDate) = (1L..28L).map { day(today.minusDays(it)) }
 
     fun change(d: LocalDate, old: Entry?, new: Entry?, goal: Int = goalOn(d)) =
         replaceEntry(day(d), old, new).also { putDay(d, encode(it), goal) }
