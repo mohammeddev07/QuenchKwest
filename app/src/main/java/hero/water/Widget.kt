@@ -10,12 +10,11 @@ import android.content.res.ColorStateList
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
-import kotlin.math.roundToInt
 
 data class WidgetState(val percent: Int, val total: String, val button: String)
 
 fun widgetState(p: Profile, drank: Int, drink: Drink, ml: Int) = WidgetState(
-    (drank * 100f / p.goalMl).roundToInt(),
+    percentOf(drank, p.goalMl),
     "${p.units.amount(drank)} of ${p.units.format(p.goalMl)}",
     "+ ${p.units.format(ml)} ${drink.label.lowercase()}",
 )

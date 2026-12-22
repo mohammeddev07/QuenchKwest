@@ -77,7 +77,8 @@ class Reminder : BroadcastReceiver() {
             val yesterday = store.day(now.toLocalDate().minusDays(1))
             val prefs = c.getSharedPreferences("reminder", Context.MODE_PRIVATE)
             val last = prefs.getLong("sent", 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
-            fun next(sent: Instant?) = nextReminder(p, now, today, yesterday, sent)
+            val usual = usualTimes(store.recentDays(now.toLocalDate()))
+            fun next(sent: Instant?) = nextReminder(p, now, today, yesterday, sent, usual)
             var due = next(last) ?: return
             val allowed = enabled(c)
             if (deliver && due <= now && allowed) {
@@ -123,10 +124,8 @@ fun nudge(p: Profile, drank: Int, streak: Int, now: LocalTime = LocalTime.now(),
     val left = (p.goalMl - drank).coerceAtLeast(0)
     val window = Math.floorMod(p.sleep.toSecondOfDay() - p.wake.toSecondOfDay(), 86400).takeIf { it > 0 } ?: 86400
     val sinceWake = Math.floorMod(now.toSecondOfDay() - p.wake.toSecondOfDay(), 86400).coerceAtMost(window)
-    val elapsed = if (p.sleep > p.wake) sinceWake else
-        minOf(now, p.sleep).toSecondOfDay() + (now.toSecondOfDay() - p.wake.toSecondOfDay()).coerceAtLeast(0)
     val toBed = window - sinceWake
-    val behind = (p.goalMl.toLong() * elapsed / window).toInt() - drank
+    val behind = paceMl(p, now) - drank
     return when {
         left == 0 -> listOf(
             "Goal reached 🏆" to "$cat is purring. You’ve logged ${ml(drank)} today.",
