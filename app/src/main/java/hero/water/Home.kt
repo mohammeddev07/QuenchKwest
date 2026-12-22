@@ -236,7 +236,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
                         VesselArt(p.buddy, progress, Modifier.padding(bottom = 8.dp).sizeIn(maxWidth = 220.dp, maxHeight = artHeight - 20.dp).semantics {
                             contentDescription = "${p.buddy.title}, ${percentOf(total, p.goalMl)} percent full"
                         }, slosh = slosh, layers = remember(entries, p.goalMl) { layersOf(entries, p.goalMl) })
-                        RoamingCat(catAnim, sleepy = !awake(p, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
+                        RoamingCat(catAnim, mood = moodOf(p, total, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
                             catAnim = if (awake(p)) CatAnim.Jump else CatAnim.Wake; slosh++
                         }
                         Burst(burst, listOf(p.buddy.accent, p.buddy.liquid, Color(0xFFFFC44D), Color(0xFF7FD3F7), Color(0xFFE35D8F)), Modifier.fillMaxSize())

@@ -134,15 +134,16 @@ private fun Modifier.affection(progress: Animatable<Float, androidx.compose.anim
     }
 
 @Composable
-fun RoamingCat(override: CatAnim?, sleepy: Boolean, replayKey: Any?, onDone: () -> Unit, modifier: Modifier = Modifier, onTap: () -> Unit) {
+fun RoamingCat(override: CatAnim?, mood: CatMood, replayKey: Any?, onDone: () -> Unit, modifier: Modifier = Modifier, onTap: () -> Unit) {
     val ctx = LocalContext.current
+    val sleepy = mood == CatMood.Asleep
     val calm = remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     val x = remember { Animatable(1f) }
     var anim by remember { mutableStateOf(CatAnim.Idle) }
     var facingLeft by remember { mutableStateOf(true) }
     var action by remember { mutableStateOf<CatAction?>(null) }
     val hearts = remember { Animatable(0f) }
-    LaunchedEffect(override, sleepy, action, calm) {
+    LaunchedEffect(override, mood, action, calm) {
         hearts.snapTo(0f)
         if (override != null) {
             action = null
@@ -178,11 +179,27 @@ fun RoamingCat(override: CatAnim?, sleepy: Boolean, replayKey: Any?, onDone: () 
         }
         anim = CatAnim.Idle
         toSide()
+        while (mood == CatMood.Dozy) {
+            anim = CatAnim.Doze
+            delay(anim.frames.sumOf { it.second })
+            if (Random.nextInt(4) == 0) {
+                anim = CatAnim.Sleep
+                delay(Random.nextLong(8_000, 15_000))
+                anim = CatAnim.Wake
+                delay(wakeMs)
+            }
+            anim = CatAnim.Idle
+            delay(Random.nextLong(1_000, 3_000))
+        }
+        while (mood == CatMood.Thrilled) {
+            if (Random.nextInt(3) == 0) runTo(if (x.value > 0) -1f else 1f, 450) else jump()
+            delay(Random.nextLong(700, 2_200))
+        }
         while (true) {
             when (Random.nextInt(100)) {
                 in 0..11 -> {
                     toSide()
-                    anim = CatAnim.Doze
+                    anim = CatAnim.SlowBlink
                     delay(anim.frames.sumOf { it.second })
                     anim = CatAnim.Idle
                 }
@@ -198,7 +215,7 @@ fun RoamingCat(override: CatAnim?, sleepy: Boolean, replayKey: Any?, onDone: () 
                     val out = if (Random.nextBoolean()) 1.9f else -1.9f
                     runTo(out, 380); delay(Random.nextLong(600, 1_500)); x.snapTo(-out); runTo(if (out > 0) -1f else 1f, 380)
                 }
-                else -> { toSide(); anim = CatAnim.Sleep; delay(Random.nextLong(8_000, 15_000)); anim = CatAnim.Wake; delay(wakeMs); anim = CatAnim.Idle }
+                else -> { toSide(); delay(Random.nextLong(5_000, 10_000)) }
             }
             delay(Random.nextLong(400, 1_500))
         }
@@ -216,7 +233,7 @@ fun RoamingCat(override: CatAnim?, sleepy: Boolean, replayKey: Any?, onDone: () 
         }
             .affection(hearts)
             .semantics {
-                contentDescription = "Your cat"
+                contentDescription = "Your cat, ${mood.label}"
                 customActions = listOf(CustomAccessibilityAction("Play chase") { action = CatAction.Dash; true })
             }
             .combinedClickable(
