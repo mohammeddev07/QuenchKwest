@@ -53,8 +53,8 @@ class ModelTest {
         assertEquals(3, currentStreak(days, t))
         assertEquals(4, currentStreak(days + t, t))
         assertEquals(0, currentStreak(setOf(t.minusDays(2)), t))
-        assertEquals(3, bestStreak(days))
-        assertEquals(0, bestStreak(emptySet()))
+        assertEquals(3, streakOf(days, t).best)
+        assertEquals(0, streakOf(emptySet(), t).best)
     }
 
     @Test fun export() {

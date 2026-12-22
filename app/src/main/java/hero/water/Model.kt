@@ -331,19 +331,3 @@ data class DayStat(val ml: Int, val goal: Int) {
     val fraction get() = ml / goal.toFloat()
     val hit get() = ml >= goal
 }
-
-fun currentStreak(logged: Set<LocalDate>, today: LocalDate = LocalDate.now()): Int {
-    var d = if (today in logged) today else today.minusDays(1)
-    var n = 0
-    while (d in logged) { n++; d = d.minusDays(1) }
-    return n
-}
-
-fun bestStreak(logged: Set<LocalDate>): Int {
-    var best = 0; var run = 0; var prev: LocalDate? = null
-    for (d in logged.sorted()) {
-        run = if (prev != null && d == prev.plusDays(1)) run + 1 else 1
-        best = maxOf(best, run); prev = d
-    }
-    return best
-}
