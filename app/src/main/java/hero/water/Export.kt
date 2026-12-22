@@ -20,6 +20,8 @@ fun exportJson(p: Profile, logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate
     fun avg(xs: Collection<DayStat>) = if (xs.isEmpty()) 0 else xs.sumOf { it.ml } / xs.size
     val last7 = stats.filterKeys { it > today.minusDays(7) && it <= today }.values
 
+    val streak = streakOf(days.keys, today)
+
     return JSONObject()
         .put("app", "QuenchKwest")
         .put("format_version", 1)
@@ -40,8 +42,8 @@ fun exportJson(p: Profile, logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate
             .put("days_logged", days.size)
             .put("first_day", days.keys.firstOrNull()?.toString() ?: JSONObject.NULL)
             .put("last_day", days.keys.lastOrNull()?.toString() ?: JSONObject.NULL)
-            .put("current_streak_days", currentStreak(days.keys, today))
-            .put("best_streak_days", bestStreak(days.keys))
+            .put("current_streak_days", streak.current)
+            .put("best_streak_days", streak.best)
             .put("goal_met_days", stats.values.count { it.hit })
             .put("average_effective_ml_per_logged_day", avg(stats.values))
             .put("average_effective_ml_last_7_logged_days", avg(last7)))

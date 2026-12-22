@@ -56,14 +56,16 @@ private fun GoalSheet(p: Profile, onProfile: (Profile) -> Unit, onDismiss: () ->
     HeroSheet(onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Daily goal", style = MaterialTheme.typography.headlineLarge)
-            Amount(p.units.amount(p.goalMl), "${p.units.label} a day", "goal",
-                { onProfile(p.copy(goalMl = p.units.stepGoal(p.goalMl, -1))) }, { onProfile(p.copy(goalMl = p.units.stepGoal(p.goalMl, 1))) })
+            Amount(p.units.amount(p.goalMl), "${p.units.label} a day", "goal") {
+                onProfile(p.copy(goalMl = p.units.stepGoal(p.goalMl, it)))
+            }
             val suggested = suggestedGoal(p.gender, p.weightKg, p.activity, p.climate)
             if (suggested != p.goalMl) TextButton({ onProfile(p.copy(goalMl = suggested)) }, Modifier.fillMaxWidth()) {
                 Text("Use suggested ${p.units.format(suggested)}", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
             }
-            Amount(p.weightUnit.weight(p.weightKg), "your weight", "weight",
-                { onProfile(p.copy(weightKg = (p.weightKg - 1).coerceAtLeast(30))) }, { onProfile(p.copy(weightKg = (p.weightKg + 1).coerceAtMost(200))) })
+            Amount(p.weightUnit.weight(p.weightKg), "your weight", "weight") {
+                onProfile(p.copy(weightKg = (p.weightKg + it).coerceIn(30, 200)))
+            }
             Picks(Activity.entries, p.activity, { it.label }) { onProfile(p.copy(activity = it)) }
             Picks(Climate.entries, p.climate, { it.label }) { onProfile(p.copy(climate = it)) }
         }
@@ -71,14 +73,14 @@ private fun GoalSheet(p: Profile, onProfile: (Profile) -> Unit, onDismiss: () ->
 }
 
 @Composable
-private fun Amount(value: String, caption: String, name: String, less: () -> Unit, more: () -> Unit) {
+private fun Amount(value: String, caption: String, name: String, onStep: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        Stepper("−", "Decrease $name", less)
+        Stepper(-1, "Decrease $name", onStep)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, style = MaterialTheme.typography.headlineLarge)
             Text(caption, style = MaterialTheme.typography.bodyMedium)
         }
-        Stepper("+", "Increase $name", more)
+        Stepper(1, "Increase $name", onStep)
     }
 }
 

@@ -54,6 +54,12 @@ object Sync {
         val db = Firebase.firestore
         val userDoc = db.document("users/$uid")
         val days = userDoc.collection("days")
+        try {
+            if (store.useAccount(uid)) version.intValue++
+        } catch (e: IllegalStateException) {
+            Log.w("QuenchKwest", "Sync paused: account switch failed", e)
+            return
+        }
         val merging = store.syncedUid != uid
 
         fun pushDay(d: LocalDate, marks: Marks) {

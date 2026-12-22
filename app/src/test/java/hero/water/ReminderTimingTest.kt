@@ -50,4 +50,43 @@ class ReminderTimingTest {
         val now = ZonedDateTime.parse("2026-03-08T01:30:00-06:00[America/Chicago]")
         assertEquals(now.plusHours(2), nextReminder(night, now, listOf(drink(1, minute = 30)), emptyList(), null))
     }
+
+    private val habit = List(7) { listOf(drink(10), drink(15, minute = it)) }
+
+    @Test fun usualTimesNeedAWeekOfDrinks() {
+        assertEquals(emptyList<LocalTime>(), usualTimes(habit.take(6)))
+        assertEquals(listOf(LocalTime.of(10, 0), LocalTime.of(15, 3)), usualTimes(habit))
+    }
+
+    @Test fun usualTimesNeedHalfTheDaysWithinTheSameHour() {
+        val rest = List(5) { listOf(drink(8 + it * 2)) }
+        assertEquals(listOf(LocalTime.of(19, 0)), usualTimes(List(5) { listOf(drink(19)) } + rest))
+        assertEquals(emptyList<LocalTime>(), usualTimes(List(4) { listOf(drink(19)) } + rest + listOf(listOf(drink(21)))))
+    }
+
+    @Test fun severalDrinksOnOneDayCountOnce() {
+        val busy = listOf(List(6) { drink(12, minute = it) })
+        assertEquals(emptyList<LocalTime>(), usualTimes(busy + List(6) { listOf(drink(6 + it * 2)) }))
+    }
+
+    @Test fun nudgeWaitsForTenMinutesBeforeAUsualTime() {
+        val usual = listOf(LocalTime.of(15, 0))
+        assertEquals(at(14, 50), nextReminder(profile, at(13), listOf(drink(11)), emptyList(), null, usual))
+        assertEquals(at(14, 50), nextReminder(profile, at(14), listOf(drink(11)), emptyList(), null, usual))
+    }
+
+    @Test fun usualTimeTwoHoursAwayIsNotWaitedFor() {
+        assertEquals(at(13), nextReminder(profile, at(12), listOf(drink(11)), emptyList(), null, listOf(LocalTime.of(15, 10))))
+    }
+
+    @Test fun lateAlarmStillDeliversInsteadOfWaitingForTheNextUsualTime() {
+        val usual = listOf(LocalTime.of(15, 0), LocalTime.of(16, 30))
+        assertEquals(at(14, 52), nextReminder(profile, at(14, 52), listOf(drink(11)), emptyList(), null, usual))
+        assertEquals(at(15, 20), nextReminder(profile, at(15, 20), listOf(drink(11)), emptyList(), null, usual))
+    }
+
+    @Test fun usualTimeNeverPushesANudgePastBedtime() {
+        val early = profile.copy(sleep = LocalTime.of(14, 0))
+        assertEquals(at(13), nextReminder(early, at(12), listOf(drink(11)), emptyList(), null, listOf(LocalTime.of(14, 30))))
+    }
 }
