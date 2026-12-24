@@ -11,7 +11,6 @@ private val headStart = Duration.ofMinutes(10)
 private val longestWait = Duration.ofHours(2)
 private const val HABIT_DAYS = 7
 
-// Use elapsed time for cooldowns, local clock time for wake/sleep and calendar-day goals.
 fun nextReminder(
     p: Profile, now: ZonedDateTime, today: List<Entry>, yesterday: List<Entry>, lastSent: Instant?,
     usual: List<LocalTime> = emptyList(),
@@ -23,7 +22,6 @@ fun nextReminder(
         ?: yesterday.maxOfOrNull { date.minusDays(1).atTime(it.at).atZone(zone).toInstant() }
     val quietUntil = listOfNotNull(lastDrink, lastSent).maxOrNull()?.let { minOf(it, now.toInstant()).plus(cooldown) }
     val seconds = Math.floorMod(p.sleep.toSecondOfDay() - p.wake.toSecondOfDay(), 86400).takeIf { it > 0 } ?: 86400
-    // For overnight schedules the calendar day has two awake segments. The goal resets at midnight.
     val windows = if (p.wake < p.sleep) listOf(p.wake to p.sleep)
         else listOf(LocalTime.MIDNIGHT to p.sleep, p.wake to LocalTime.MIDNIGHT)
     for (offset in 0L..3L) {

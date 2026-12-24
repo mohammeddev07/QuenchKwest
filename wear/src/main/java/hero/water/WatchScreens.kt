@@ -3,35 +3,37 @@ package hero.water
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
@@ -40,36 +42,62 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.BasicSwipeToDismissBox
-import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
-import androidx.wear.compose.foundation.rotary.rotaryScrollable
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.wear.compose.material3.AppScaffold
-import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.ButtonColors
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.ColorScheme
+import androidx.wear.compose.material3.EdgeButton
+import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.ScreenScaffold
-import androidx.wear.compose.material3.Text as WearText
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TextButton
+import androidx.wear.compose.material3.TextButtonDefaults
+import androidx.wear.compose.material3.TimeText
+import androidx.wear.compose.material3.Typography
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
+import androidx.wear.compose.material3.timeTextCurvedText
 import hero.water.shared.R
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
-private val Sky = Color(0xFF8CC8FF)
-private val Ink = Color(0xFF00325A)
-private val Muted = Color(0xFFB4BFCC)
+private val CROWN_STEP = 24.dp
+private const val DOUBLE_TAP_MS = 600L
 
 @OptIn(ExperimentalTextApi::class)
 private fun outfit(w: Int) = Font(R.font.outfit, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 
 private val Outfit = FontFamily(outfit(400), outfit(500), outfit(600), outfit(700))
 
+private val Colors = ColorScheme(
+    primary = Color(0xFF8CC8FF), primaryDim = Color(0xFF6FB2EE), onPrimary = Color(0xFF00325A),
+    primaryContainer = Color(0xFF12456F), onPrimaryContainer = Color(0xFFD3E9FF),
+    tertiary = Color(0xFFFFB273), onTertiary = Color(0xFF4A2300),
+    surfaceContainerLow = Color(0xFF18222C), surfaceContainer = Color(0xFF1E2A36), surfaceContainerHigh = Color(0xFF2B3A49),
+    onSurface = Color(0xFFF1F5FA), onSurfaceVariant = Color(0xFFB4BFCC),
+)
+
+private val Type = Typography().run {
+    copy(
+        titleLarge = titleLarge.copy(fontFamily = Outfit), titleMedium = titleMedium.copy(fontFamily = Outfit),
+        labelMedium = labelMedium.copy(fontFamily = Outfit), bodyLarge = bodyLarge.copy(fontFamily = Outfit),
+        bodySmall = bodySmall.copy(fontFamily = Outfit), bodyExtraSmall = bodyExtraSmall.copy(fontFamily = Outfit),
+        numeralSmall = numeralSmall.copy(fontFamily = Outfit), numeralExtraSmall = numeralExtraSmall.copy(fontFamily = Outfit),
+    )
+}
+
 @Composable
 fun WatchTheme(content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = ColorScheme(primary = Sky, onPrimary = Ink),
+    colorScheme = Colors,
+    typography = Type,
     content = content,
 )
 
@@ -92,8 +120,8 @@ fun WatchApp(
                 val drink = picked
                 when {
                     !behind && added != null -> Added(day.units, added, onUndo)
-                    !behind && drink != null -> Amounts(day.units, drink) { onAdd(drink, it) }
-                    else -> Today(day, onQuick = { onAdd(day.quick.first, day.quick.second) }, onPick = { picked = it })
+                    !behind && drink != null -> Amount(day.units, drink, if (drink == Drink.Water) day.water else day.units.usual) { onAdd(drink, it) }
+                    else -> Today(day, onAdd = { onAdd(Drink.Water, it) }, onPick = { picked = it })
                 }
             }
         }
@@ -101,72 +129,139 @@ fun WatchApp(
 }
 
 @Composable
-private fun Scrolling(content: @Composable ColumnScope.() -> Unit) {
-    val scroll = rememberScrollState()
-    val focus = remember { FocusRequester() }
-    ScreenScaffold(scroll) {
-        Column(
-            Modifier.fillMaxSize().background(Color.Black)
-                .rotaryScrollable(RotaryScrollableDefaults.behavior(scroll), focus).verticalScroll(scroll),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), content = content,
-        )
-    }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-}
-
-@Composable
-private fun Today(day: WatchDay, onQuick: () -> Unit, onPick: (Drink) -> Unit) = Scrolling {
-    val screen = LocalConfiguration.current.screenHeightDp.dp
-    Box(Modifier.fillMaxWidth().heightIn(min = screen), contentAlignment = Alignment.TopCenter) {
-        CircularProgressIndicator(
-            progress = { (day.ml / day.goalMl.toFloat()).coerceIn(0f, 1f) }, Modifier.size(screen).padding(3.dp),
-            startAngle = 305f, endAngle = 235f, strokeWidth = 6.dp,
-            colors = ProgressIndicatorDefaults.colors(indicatorColor = Sky, trackColor = Color(0xFF23303D)),
-        )
-        Column(Modifier.padding(top = 23.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            MoodCat(day.mood, Modifier.height(52.dp).semantics { contentDescription = "Your cat, ${day.mood.label}" })
-            Text("${day.percent}%", color = Sky, fontSize = 28.sp, lineHeight = 30.sp, fontWeight = FontWeight(700))
-            Text("${day.units.amount(day.ml)} of ${day.units.format(day.goalMl)}", color = Muted, fontSize = 13.sp, lineHeight = 16.sp)
-            Spacer(Modifier.height(5.dp))
-            val (drink, ml) = day.quick
-            Button(onQuick, Modifier.widthIn(max = 106.dp).height(36.dp).semantics { contentDescription = "Add ${day.units.format(ml)} ${drink.label.lowercase()}" },
-                contentPadding = PaddingValues(horizontal = 14.dp)) {
-                Text("+ ${day.units.format(ml)}", fontSize = 15.sp, fontWeight = FontWeight(700), maxLines = 1)
+private fun Today(day: WatchDay, onAdd: (Int) -> Unit, onPick: (Drink) -> Unit) {
+    val list = rememberTransformingLazyColumnState()
+    val morph = rememberTransformationSpec()
+    ScreenScaffold(list, timeText = { TimeText(contentPadding = PaddingValues(top = 12.dp)) { timeTextCurvedText(it) } }) {
+        TransformingLazyColumn(
+            Modifier.fillMaxSize().background(Color.Black), list, contentPadding = PaddingValues(bottom = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            item { Glance(day) { onAdd(day.water) } }
+            if (day.streak > 0) item { Text("${day.streak} day streak", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.titleMedium) }
+            if (day.waiting > 0) item { Note("Will sync when your phone is near") }
+            item { Heading("More water") }
+            item { Sizes(day, onAdd) }
+            item {
+                DrinkButton("Other amount", Drink.Water, Modifier.transformedHeight(this, morph), SurfaceTransformation(morph)) { onPick(Drink.Water) }
+            }
+            item { Heading("Other drinks") }
+            Drink.entries.filter { it != Drink.Water }.forEach { drink ->
+                item { DrinkButton(drink.label, drink, Modifier.transformedHeight(this, morph), SurfaceTransformation(morph)) { onPick(drink) } }
             }
         }
     }
-    if (day.streak > 0) Text("${day.streak} day streak", color = Color(0xFFFFB273), fontSize = 15.sp, fontWeight = FontWeight(600))
-    if (day.waiting > 0) Text("Will sync when your phone is near", Modifier.padding(horizontal = 24.dp), color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
-    Heading("Add a drink")
-    Drink.entries.forEach { drink -> Row(drink.label, drink) { onPick(drink) } }
-    Spacer(Modifier.height(40.dp))
 }
 
 @Composable
-private fun Amounts(units: Units, drink: Drink, onPick: (Int) -> Unit) = Scrolling {
-    Spacer(Modifier.height(26.dp))
-    Heading(drink.label)
-    units.presets.forEach { ml -> Row(units.format(ml), drink) { onPick(ml) } }
-    Spacer(Modifier.height(40.dp))
+private fun Glance(day: WatchDay, onAdd: () -> Unit) {
+    val screen = LocalConfiguration.current.screenHeightDp.dp
+    val amount = day.units.format(day.water)
+    Box(Modifier.fillMaxWidth().height(screen)) {
+        CircularProgressIndicator(
+            progress = { (day.ml / day.goalMl.toFloat()).coerceIn(0f, 1f) }, Modifier.size(screen).padding(3.dp),
+            startAngle = 155f, endAngle = 25f, strokeWidth = 6.dp,
+        )
+        Column(Modifier.fillMaxWidth().padding(top = screen * .18f), horizontalAlignment = Alignment.CenterHorizontally) {
+            MoodCat(day.mood, Modifier.height(screen * .22f).semantics { contentDescription = "Your cat, ${day.mood.label}" })
+            Text("${day.percent}%", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.numeralSmall)
+            Text("${day.units.amount(day.ml)} of ${day.units.format(day.goalMl)}", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall)
+        }
+        EdgeAction("+ $amount", "Add $amount water", "water", onClick = onAdd)
+    }
 }
+
+@Composable
+private fun BoxScope.EdgeAction(label: String, description: String, note: String? = null, colors: ButtonColors = ButtonDefaults.buttonColors(), onClick: () -> Unit) =
+    EdgeButton(onClick, Modifier.align(Alignment.BottomCenter).semantics { contentDescription = description }, buttonSize = EdgeButtonSize.Small, colors = colors) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            if (note != null) Text(note, style = MaterialTheme.typography.bodyExtraSmall, maxLines = 1)
+        }
+    }
+
+@Composable
+private fun Sizes(day: WatchDay, onAdd: (Int) -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    day.units.presets.filter { it != day.water }.takeLast(3).forEach { ml ->
+        TextButton({ onAdd(ml) }, Modifier.size(52.dp).semantics { contentDescription = "Add ${day.units.format(ml)} water" },
+            shapes = TextButtonDefaults.animatedShapes(), colors = TextButtonDefaults.filledTonalTextButtonColors()) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(day.units.amount(ml), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Text(day.units.label, style = MaterialTheme.typography.bodyExtraSmall, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Amount(units: Units, drink: Drink, start: Int, onAdd: (Int) -> Unit) {
+    var ml by remember { mutableIntStateOf(start) }
+    var turned by remember { mutableFloatStateOf(0f) }
+    val haptic = LocalHapticFeedback.current
+    val notch = with(LocalDensity.current) { CROWN_STEP.toPx() }
+    fun step(direction: Int) {
+        val next = units.stepDrink(ml, direction)
+        if (next == ml) return
+        ml = next
+        haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+    }
+    ScreenScaffold {
+        Box(Modifier.fillMaxSize().background(Color.Black)
+            .onRotaryScrollEvent { event ->
+                turned += event.verticalScrollPixels
+                while (abs(turned) >= notch) {
+                    val direction = if (turned > 0) 1 else -1
+                    step(direction)
+                    turned -= direction * notch
+                }
+                true
+            }
+            .requestFocusOnHierarchyActive().focusTarget()) {
+            Column(Modifier.align(Alignment.Center).padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(drink.label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StepButton("\u2212", "Less") { step(-1) }
+                    Column(Modifier.width(78.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(units.amount(ml), color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                            style = if (ml < 1000) MaterialTheme.typography.numeralSmall else MaterialTheme.typography.numeralExtraSmall)
+                        Text(units.label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                    StepButton("+", "More") { step(1) }
+                }
+            }
+            EdgeAction("Add", "Add ${units.format(ml)} ${drink.label.lowercase()}") { onAdd(ml) }
+        }
+    }
+}
+
+@Composable
+private fun StepButton(sign: String, description: String, onClick: () -> Unit) =
+    TextButton(onClick, Modifier.size(48.dp).semantics { contentDescription = description },
+        shapes = TextButtonDefaults.animatedShapes(), colors = TextButtonDefaults.filledTonalTextButtonColors()) {
+        Text(sign, style = MaterialTheme.typography.titleLarge)
+    }
 
 @Composable
 private fun Added(units: Units, entry: Entry, onUndo: () -> Unit) = ScreenScaffold {
-    Column(Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 20.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        Cat(CatAnim.Jump, Modifier.height(64.dp))
-        Text("Added ${units.format(entry.ml)}", fontSize = 17.sp, fontWeight = FontWeight(700), textAlign = TextAlign.Center)
-        Text(entry.drink.label, color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(8.dp))
-        FilledTonalButton(onUndo, Modifier.height(40.dp)) { Text("Undo", fontSize = 15.sp, fontWeight = FontWeight(600)) }
+    var ready by remember(entry) { mutableStateOf(false) }
+    LaunchedEffect(entry) { delay(DOUBLE_TAP_MS); ready = true }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Column(Modifier.align(Alignment.Center).padding(bottom = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Cat(CatAnim.Jump, Modifier.height(60.dp))
+            Text("Added ${units.format(entry.ml)}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text(entry.drink.label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        EdgeAction("Undo", "Undo ${units.format(entry.ml)} ${entry.drink.label.lowercase()}", colors = ButtonDefaults.filledTonalButtonColors()) { if (ready) onUndo() }
     }
 }
 
 @Composable
 private fun Message(text: String) = ScreenScaffold {
-    Column(Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Cat(CatAnim.Idle, Modifier.height(64.dp))
-        Spacer(Modifier.height(8.dp))
-        Text(text, textAlign = TextAlign.Center, fontSize = 15.sp)
+        Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -185,18 +280,16 @@ private fun MoodCat(mood: CatMood, modifier: Modifier) {
 
 @Composable
 private fun Heading(text: String) =
-    Text(text, Modifier.padding(top = 8.dp, bottom = 2.dp).semantics { heading() }, fontSize = 16.sp, fontWeight = FontWeight(600))
+    Text(text, Modifier.padding(top = 8.dp, bottom = 2.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
 
 @Composable
-private fun Row(label: String, drink: Drink, onClick: () -> Unit) =
-    FilledTonalButton(onClick, Modifier.fillMaxWidth(.84f), shape = CircleShape, colors = ButtonDefaults.filledTonalButtonColors()) {
-        Droplet(drink.color, Modifier.height(18.dp).padding(end = 8.dp))
-        Text(label, fontSize = 15.sp, fontWeight = FontWeight(500))
+private fun Note(text: String) =
+    Text(text, Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+
+@Composable
+private fun DrinkButton(label: String, drink: Drink, modifier: Modifier, transformation: SurfaceTransformation, onClick: () -> Unit) =
+    FilledTonalButton(onClick, modifier.fillMaxWidth(.84f), transformation = transformation,
+        icon = { Droplet(drink.color, Modifier.height(20.dp)) }) {
+        Text(label, style = MaterialTheme.typography.labelMedium)
     }
-
-@Composable
-private fun Text(
-    text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified, fontSize: TextUnit = TextUnit.Unspecified,
-    lineHeight: TextUnit = TextUnit.Unspecified, fontWeight: FontWeight? = null, textAlign: TextAlign? = null, maxLines: Int = Int.MAX_VALUE,
-) = WearText(text, modifier, color = color, fontSize = fontSize, lineHeight = lineHeight, fontWeight = fontWeight,
-    fontFamily = Outfit, textAlign = textAlign, maxLines = maxLines)
