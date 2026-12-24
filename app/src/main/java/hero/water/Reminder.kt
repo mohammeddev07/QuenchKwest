@@ -28,7 +28,7 @@ class Reminder : BroadcastReceiver() {
                 Health.after { pending.finish() }
             }
             null -> refresh(c, deliver = true)
-            else -> refresh(c) // Boot, app upgrade, clock or time zone change
+            else -> refresh(c)
         }
     }
 
@@ -39,7 +39,6 @@ class Reminder : BroadcastReceiver() {
 
         fun channel(c: Context): String {
             val nm = c.getSystemService(NotificationManager::class.java)
-            // Keep a previously muted or customized legacy channel under the user's control.
             val old = nm.getNotificationChannel("nudge")
             if (old != null && (old.hasUserSetSound() || old.hasUserSetImportance() ||
                     old.importance < NotificationManager.IMPORTANCE_DEFAULT || old.sound == null)) return old.id
@@ -67,7 +66,7 @@ class Reminder : BroadcastReceiver() {
             val manager = c.getSystemService(NotificationManager::class.java)
             val alarms = c.getSystemService(AlarmManager::class.java)
             val alarm = PendingIntent.getBroadcast(c, 0, Intent(c, Reminder::class.java), PendingIntent.FLAG_IMMUTABLE)
-            alarms.cancel(alarm) // Also replaces the previous repeating alarm on upgrade.
+            alarms.cancel(alarm)
             if (!deliver) manager.cancel(ID)
             val store = Store(c)
             val p = store.profile()
@@ -86,7 +85,6 @@ class Reminder : BroadcastReceiver() {
                 prefs.edit { putLong("sent", now.toInstant().toEpochMilli()) }
                 due = next(now.toInstant()) ?: return
             }
-            // Avoid repeated wakeups while permission is off. A settings change can re-arm sooner.
             val earliest = if (allowed) now.plusMinutes(5) else now.plusHours(2)
             alarms.set(if (allowed) AlarmManager.RTC_WAKEUP else AlarmManager.RTC, maxOf(due, earliest).toInstant().toEpochMilli(), alarm)
         }

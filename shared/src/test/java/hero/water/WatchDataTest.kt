@@ -90,8 +90,31 @@ class WatchDataTest {
         assertEquals(CatMood.Asleep, watchDay(state, emptyList(), emptyList(), noon.withHour(23)).mood)
     }
 
-    @Test fun quickButtonRepeatsTheNewestWaitingDrink() {
-        assertEquals(Drink.Tea to 237, watchDay(state, emptyList(), emptyList(), noon).quick)
-        assertEquals(Drink.Juice to 150, watchDay(state, listOf(drink("2", 150, kind = Drink.Juice), drink("1")), emptyList(), noon).quick)
+    @Test fun waterButtonRepeatsTheLatestWaterToday() {
+        assertEquals(500, watchDay(state, emptyList(), emptyList(), noon).water)
+        assertEquals(250, watchDay(state, listOf(drink("x")), emptyList(), noon).water)
+        assertEquals(500, watchDay(state, listOf(drink("x", 150, kind = Drink.Coffee)), emptyList(), noon).water)
+    }
+
+    @Test fun waterButtonFallsBackToWaterOnly() {
+        val fresh = state.copy(log = "")
+        assertEquals(Units.FlOz.usual, watchDay(fresh, emptyList(), emptyList(), noon).water)
+        assertEquals(330, watchDay(fresh.copy(drink = Drink.Water, ml = 330), emptyList(), emptyList(), noon).water)
+        assertEquals(Units.FlOz.usual, watchDay(state, emptyList(), emptyList(), noon.plusDays(1)).water)
+    }
+
+    @Test fun undoneWaterIsNotRepeated() {
+        assertEquals(500, watchDay(state, listOf(drink("x")), listOf(drink("x")), noon).water)
+        val logged = state.copy(log = "29000,Water,500;${11 * 3600},Water,250")
+        assertEquals(500, watchDay(logged, emptyList(), listOf(drink("a")), noon).water)
+    }
+
+    @Test fun sizesAlwaysIncludeTheUsualWater() {
+        val ml = state.copy(log = "", units = Units.Ml, drink = Drink.Water)
+        fun sizes(usual: Int) = watchDay(ml.copy(ml = usual), emptyList(), emptyList(), noon).sizes
+        assertEquals(listOf(150, 250, 500), sizes(250))
+        assertEquals(listOf(150, 330, 500), sizes(330))
+        assertEquals(listOf(25, 250, 500), sizes(25))
+        assertEquals(listOf(150, 250, 1000), sizes(1000))
     }
 }
