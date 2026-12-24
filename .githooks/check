@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+tree=$1
+passed="$(git rev-parse --git-common-dir)/checked-trees"
+
+if grep -qx "$tree" "$passed" 2>/dev/null; then
+  echo "Checks already passed for this code."
+  exit 0
+fi
+
+if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ] || [ "$(git write-tree)" != "$tree" ]; then
+  echo "Blocked: the files on disk differ from the code being checked." >&2
+  echo "Stage, stash or ignore the other changes, or check out the branch being pushed, then try again." >&2
+  exit 1
+fi
+
+echo "Running unit tests and release builds..."
+env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE ./gradlew --quiet testDebugUnitTest assembleRelease || {
+  echo "Blocked: fix the tests or build above, then try again." >&2
+  exit 1
+}
+echo "$tree" >> "$passed"
+echo "Checks passed."
