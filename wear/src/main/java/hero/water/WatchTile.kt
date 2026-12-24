@@ -1,6 +1,7 @@
 package hero.water
 
 import android.content.ComponentName
+import android.util.Log
 import androidx.concurrent.futures.CallbackToFutureAdapter
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.DimensionBuilders.dp
@@ -33,30 +34,30 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 private const val ADD = "add:"
 private const val IMAGES = "1"
+private const val PATIENCE_MS = 4_000L
+private const val FRESH_MS = 15 * 60_000L
+private const val RETRY_MS = 60_000L
 private val colors = ColorScheme(primary = 0xFF8CC8FF.toInt().argb, onPrimary = 0xFF00325A.toInt().argb)
 
 class WatchTile : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
-    }
-
     override fun onTileRequest(request: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> =
         CallbackToFutureAdapter.getFuture { reply ->
             scope.launch {
                 try {
-                    val day = load(request.currentState.lastClickableId)
+                    val loaded = runCatching { withTimeout(PATIENCE_MS) { load(request.currentState.lastClickableId) } }
+                        .onFailure { Log.w("QuenchKwest", "Tile couldn't read today", it) }
+                    val day = loaded.getOrNull()
                     val layout = materialScope(this@WatchTile, request.deviceConfiguration, allowDynamicTheme = false, defaultColorScheme = colors) {
-                        if (day == null) setUp() else today(day)
+                        if (loaded.isFailure) unreachable() else if (day == null) setUp() else today(day)
                     }
-                    reply.set(TileBuilders.Tile.Builder().setResourcesVersion(IMAGES).setFreshnessIntervalMillis(15 * 60_000L)
+                    reply.set(TileBuilders.Tile.Builder().setResourcesVersion(IMAGES).setFreshnessIntervalMillis(if (loaded.isFailure) RETRY_MS else FRESH_MS)
                         .setTileTimeline(Timeline.fromLayoutElement(layout)).build())
                 } catch (e: Exception) {
                     reply.setException(e)
@@ -78,11 +79,12 @@ class WatchTile : TileService() {
 
     private suspend fun load(clicked: String): WatchDay? {
         val link = WatchLink(this)
-        val held = runCatching { link.held() }.getOrNull() ?: return null
+        val held = link.held()
         val day = held.day(LocalDateTime.now()) ?: return null
         val tapped = clicked.takeIf { it.startsWith(ADD) }?.removePrefix(ADD)
         if (tapped == null || held.knows(tapped)) return day
-        return runCatching { link.add(day.quick.first, day.quick.second, tapped); link.held().day(LocalDateTime.now()) }.getOrNull() ?: day
+        link.add(day.quick.first, day.quick.second, tapped)
+        return link.held().day(LocalDateTime.now()) ?: day
     }
 
     private fun open() = clickable(ActionBuilders.launchAction(ComponentName(this, WatchActivity::class.java)), "open")
@@ -92,6 +94,17 @@ class WatchTile : TileService() {
         onClick = open(),
     )
 
+    private fun MaterialScope.unreachable() = LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
+        .setModifiers(Modifiers.Builder().setClickable(clickable(loadAction(), "refresh")).build())
+        .addContent(LayoutElementBuilders.Column.Builder()
+            .addContent(cat(CatMood.Content))
+            .addContent(gap(8f))
+            .addContent(text("Tap to refresh".layoutString, color = colorScheme.onSurface, typography = Typography.TITLE_MEDIUM))
+            .build())
+        .build()
+
+    private fun cat(mood: CatMood) = LayoutElementBuilders.Image.Builder().setResourceId(mood.name).setWidth(dp(45f)).setHeight(dp(50f)).build()
+
     private fun MaterialScope.today(day: WatchDay) = LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
         .setModifiers(Modifiers.Builder().setClickable(open()).build())
         .addContent(LayoutElementBuilders.Column.Builder()
@@ -100,7 +113,7 @@ class WatchTile : TileService() {
             .addContent(LayoutElementBuilders.Box.Builder()
                 .addContent(circularProgressIndicator(staticProgress = (day.ml / day.goalMl.toFloat()).coerceIn(0f, 1f), size = dp(82f),
                     colors = ProgressIndicatorColors(colorScheme.primary, colorScheme.surfaceContainerHigh)))
-                .addContent(LayoutElementBuilders.Image.Builder().setResourceId(day.mood.name).setWidth(dp(45f)).setHeight(dp(50f)).build())
+                .addContent(cat(day.mood))
                 .build())
             .addContent(gap(6f))
             .addContent(addButton(day))
