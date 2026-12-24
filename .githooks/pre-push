@@ -1,0 +1,6 @@
+#!/bin/bash
+set -euo pipefail
+while read -r _ sha _ _; do
+  [[ $sha =~ ^0+$ ]] && continue
+  "$(dirname "$0")/check" "$(git rev-parse "$sha^{tree}")" < /dev/null
+done
