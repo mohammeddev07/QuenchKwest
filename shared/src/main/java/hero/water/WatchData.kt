@@ -3,6 +3,7 @@ package hero.water
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -21,8 +22,13 @@ data class Inbox(val add: List<WatchDrink>, val remove: List<WatchDrink>, val ha
 
 data class WatchDay(
     val ml: Int, val goalMl: Int, val percent: Int, val mood: CatMood, val streak: Int, val waiting: Int,
-    val quick: Pair<Drink, Int>, val units: Units,
-)
+    val water: Int, val units: Units,
+) {
+    val sizes: List<Int> get() {
+        val nearest = units.guide.minBy { abs(it - water) }
+        return units.guide.map { if (it == nearest) water else it }
+    }
+}
 
 private const val KEPT_IDS = 100
 
@@ -75,10 +81,13 @@ fun watchDay(state: PhoneState, drinks: List<WatchDrink>, undos: List<WatchDrink
         phoneToday.isEmpty() && waiting.any { it.date == today } -> state.streak + 1
         else -> state.streak
     }
+    val kept = leaving.filter { it.date == today }.fold(phoneToday) { list, gone -> replaceEntry(list, gone.entry, null) }
+    val water = (kept + waiting.filter { it.date == today }.map { it.entry }).filter { it.drink == Drink.Water }.maxByOrNull { it.at }?.ml
+        ?: state.ml.takeIf { state.drink == Drink.Water } ?: state.units.usual
     val profile = Profile(goalMl = state.goalMl, wake = state.wake, sleep = state.sleep)
     return WatchDay(
         ml = total, goalMl = state.goalMl, percent = percentOf(total, state.goalMl), mood = moodOf(profile, total, now.toLocalTime()),
         streak = streak, waiting = waiting.size + leaving.size,
-        quick = waiting.maxByOrNull { it.id }?.let { it.entry.drink to it.entry.ml } ?: (state.drink to state.ml), units = state.units,
+        water = water, units = state.units,
     )
 }

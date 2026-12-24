@@ -12,7 +12,9 @@ import androidx.wear.protolayout.ModifiersBuilders.Corner
 import androidx.wear.protolayout.ModifiersBuilders.Modifiers
 import androidx.wear.protolayout.ModifiersBuilders.Semantics
 import androidx.wear.protolayout.ResourceBuilders
+import androidx.wear.protolayout.TimelineBuilders.TimeInterval
 import androidx.wear.protolayout.TimelineBuilders.Timeline
+import androidx.wear.protolayout.TimelineBuilders.TimelineEntry
 import androidx.wear.protolayout.material3.ColorScheme
 import androidx.wear.protolayout.material3.MaterialScope
 import androidx.wear.protolayout.material3.ProgressIndicatorColors
@@ -23,6 +25,7 @@ import androidx.wear.protolayout.material3.primaryLayout
 import androidx.wear.protolayout.material3.text
 import androidx.wear.protolayout.modifiers.clickable
 import androidx.wear.protolayout.modifiers.loadAction
+import androidx.wear.protolayout.types.LayoutColor
 import androidx.wear.protolayout.types.argb
 import androidx.wear.protolayout.types.layoutString
 import androidx.wear.tiles.RequestBuilders
@@ -38,11 +41,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
 private const val ADD = "add:"
+private const val UNDO = "undo:"
+private const val UNDO_MS = 10_000L
 private const val IMAGES = "1"
 private const val PATIENCE_MS = 4_000L
 private const val FRESH_MS = 15 * 60_000L
 private const val RETRY_MS = 60_000L
-private val colors = ColorScheme(primary = 0xFF8CC8FF.toInt().argb, onPrimary = 0xFF00325A.toInt().argb)
+private val colors = ColorScheme(primary = 0xFF8CC8FF.toInt().argb, onPrimary = 0xFF00325A.toInt().argb,
+    surfaceContainerHigh = 0xFF2B3A49.toInt().argb, onSurface = 0xFFF1F5FA.toInt().argb)
+
+private data class Fresh(val drink: WatchDrink, val until: Long)
+
+private data class Shown(val day: WatchDay?, val undo: Fresh?)
+
+private var fresh: Fresh? = null
 
 class WatchTile : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -53,12 +65,19 @@ class WatchTile : TileService() {
                 try {
                     val loaded = runCatching { withTimeout(PATIENCE_MS) { load(request.currentState.lastClickableId) } }
                         .onFailure { Log.w("QuenchKwest", "Tile couldn't read today", it) }
-                    val day = loaded.getOrNull()
-                    val layout = materialScope(this@WatchTile, request.deviceConfiguration, allowDynamicTheme = false, defaultColorScheme = colors) {
-                        if (loaded.isFailure) unreachable() else if (day == null) setUp() else today(day)
+                    val day = loaded.getOrNull()?.day
+                    fun layout(undo: WatchDrink?) = LayoutElementBuilders.Layout.fromLayoutElement(
+                        materialScope(this@WatchTile, request.deviceConfiguration, allowDynamicTheme = false, defaultColorScheme = colors) {
+                            if (loaded.isFailure) unreachable() else if (day == null) setUp() else today(day, undo)
+                        })
+                    val timeline = Timeline.Builder()
+                    loaded.getOrNull()?.undo?.let { undo ->
+                        timeline.addTimelineEntry(TimelineEntry.Builder().setLayout(layout(undo.drink))
+                            .setValidity(TimeInterval.Builder().setStartMillis(undo.until - UNDO_MS).setEndMillis(undo.until).build()).build())
                     }
+                    timeline.addTimelineEntry(TimelineEntry.Builder().setLayout(layout(null)).build())
                     reply.set(TileBuilders.Tile.Builder().setResourcesVersion(IMAGES).setFreshnessIntervalMillis(if (loaded.isFailure) RETRY_MS else FRESH_MS)
-                        .setTileTimeline(Timeline.fromLayoutElement(layout)).build())
+                        .setTileTimeline(timeline.build()).build())
                 } catch (e: Exception) {
                     reply.setException(e)
                 }
@@ -77,14 +96,32 @@ class WatchTile : TileService() {
             "images"
         }
 
-    private suspend fun load(clicked: String): WatchDay? {
+    private suspend fun load(clicked: String): Shown {
         val link = WatchLink(this)
         val held = link.held()
-        val day = held.day(LocalDateTime.now()) ?: return null
-        val tapped = clicked.takeIf { it.startsWith(ADD) }?.removePrefix(ADD)
-        if (tapped == null || held.knows(tapped)) return day
-        link.add(day.quick.first, day.quick.second, tapped)
-        return link.held().day(LocalDateTime.now()) ?: day
+        val day = held.day(LocalDateTime.now()) ?: return Shown(null, null)
+        val changed = when {
+            clicked.startsWith(ADD) -> add(link, held, clicked.removePrefix(ADD))
+            clicked.startsWith(UNDO) -> undo(link, held, clicked.removePrefix(UNDO))
+            else -> false
+        }
+        return Shown(if (changed) link.held().day(LocalDateTime.now()) ?: day else day, fresh?.takeIf { it.until > System.currentTimeMillis() })
+    }
+
+    private suspend fun add(link: WatchLink, held: Held, click: String): Boolean {
+        val id = click.substringAfter(':')
+        val ml = click.substringBefore(':').toIntOrNull()
+        if (ml == null || held.knows(id)) return false
+        fresh = Fresh(link.add(Drink.Water, ml, id), System.currentTimeMillis() + UNDO_MS)
+        return true
+    }
+
+    private suspend fun undo(link: WatchLink, held: Held, click: String): Boolean {
+        val drink = decodeDrink(click.substringBefore(':'), click.substringAfter(':'))
+        if (drink == null || held.undid(drink.id)) return false
+        if (fresh?.drink?.id == drink.id) fresh = null
+        link.undo(drink)
+        return true
     }
 
     private fun open() = clickable(ActionBuilders.launchAction(ComponentName(this, WatchActivity::class.java)), "open")
@@ -103,37 +140,56 @@ class WatchTile : TileService() {
             .build())
         .build()
 
-    private fun cat(mood: CatMood) = LayoutElementBuilders.Image.Builder().setResourceId(mood.name).setWidth(dp(45f)).setHeight(dp(50f)).build()
+    private fun cat(mood: CatMood, height: Float = 50f) =
+        LayoutElementBuilders.Image.Builder().setResourceId(mood.name).setWidth(dp(height * .9f)).setHeight(dp(height)).build()
 
-    private fun MaterialScope.today(day: WatchDay) = LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
+    private fun MaterialScope.today(day: WatchDay, undo: WatchDrink?) = LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
         .setModifiers(Modifiers.Builder().setClickable(open()).build())
         .addContent(LayoutElementBuilders.Column.Builder()
-            .addContent(text("${day.percent}% today".layoutString, color = colorScheme.onSurface, typography = Typography.TITLE_MEDIUM))
-            .addContent(gap(4f))
             .addContent(LayoutElementBuilders.Box.Builder()
-                .addContent(circularProgressIndicator(staticProgress = (day.ml / day.goalMl.toFloat()).coerceIn(0f, 1f), size = dp(82f),
+                .addContent(circularProgressIndicator(staticProgress = (day.ml / day.goalMl.toFloat()).coerceIn(0f, 1f), size = dp(64f),
                     colors = ProgressIndicatorColors(colorScheme.primary, colorScheme.surfaceContainerHigh)))
-                .addContent(cat(day.mood))
+                .addContent(cat(day.mood, 38f))
                 .build())
             .addContent(gap(6f))
-            .addContent(addButton(day))
+            .addContent(sizes(day))
+            .addContent(gap(4f))
+            .addContent(LayoutElementBuilders.Box.Builder().setHeight(dp(40f)).setWidth(dp(96f))
+                .addContent(if (undo != null) undoButton(day.units, undo)
+                    else text("${day.percent}% today".layoutString, color = colorScheme.onSurface, typography = Typography.TITLE_MEDIUM))
+                .build())
             .build())
         .build()
 
     private fun gap(height: Float) = LayoutElementBuilders.Spacer.Builder().setHeight(dp(height)).build()
 
-    private fun MaterialScope.addButton(day: WatchDay): LayoutElementBuilders.LayoutElement {
-        val (drink, ml) = day.quick
-        val amount = day.units.format(ml)
-        return LayoutElementBuilders.Box.Builder().setWidth(dp(106f)).setHeight(dp(36f))
+    private fun MaterialScope.sizes(day: WatchDay) = LayoutElementBuilders.Row.Builder().apply {
+        day.sizes.forEachIndexed { i, ml ->
+            if (i > 0) addContent(LayoutElementBuilders.Spacer.Builder().setWidth(dp(4f)).build())
+            val usual = ml == day.water
+            val ink = if (usual) colorScheme.onPrimary else colorScheme.onSurface
+            addContent(pill(52f, 52f, if (usual) colorScheme.primary else colorScheme.surfaceContainerHigh,
+                "$ADD$ml:${newDrinkId()}", "Add ${day.units.format(ml)} water",
+                LayoutElementBuilders.Column.Builder()
+                    .addContent(text(day.units.amount(ml).layoutString, color = ink, typography = Typography.LABEL_MEDIUM))
+                    .addContent(text(day.units.label.layoutString, color = ink, typography = Typography.BODY_EXTRA_SMALL))
+                    .build()))
+        }
+    }.build()
+
+    private fun MaterialScope.undoButton(units: Units, drink: WatchDrink) = pill(88f, 40f, colorScheme.surfaceContainerHigh,
+        "$UNDO${drink.id}:${encodeDrink(drink)}", "Undo ${units.format(drink.entry.ml)} water",
+        text("Undo".layoutString, color = colorScheme.onSurface, typography = Typography.LABEL_MEDIUM))
+
+    private fun pill(width: Float, height: Float, color: LayoutColor, id: String, description: String, content: LayoutElementBuilders.LayoutElement) =
+        LayoutElementBuilders.Box.Builder().setWidth(dp(width)).setHeight(dp(height))
             .setModifiers(Modifiers.Builder()
-                .setBackground(Background.Builder().setColor(colorScheme.primary.prop).setCorner(Corner.Builder().setRadius(dp(18f)).build()).build())
-                .setClickable(clickable(loadAction(), ADD + newDrinkId()))
-                .setSemantics(Semantics.Builder().setContentDescription("Add $amount ${drink.label.lowercase()}").build())
+                .setBackground(Background.Builder().setColor(color.prop).setCorner(Corner.Builder().setRadius(dp(height / 2)).build()).build())
+                .setClickable(clickable(loadAction(), id))
+                .setSemantics(Semantics.Builder().setContentDescription(description).build())
                 .build())
-            .addContent(text("+ $amount".layoutString, color = colorScheme.onPrimary, typography = Typography.LABEL_MEDIUM))
+            .addContent(content)
             .build()
-    }
 }
 
 fun tileFrame(mood: CatMood) = when (mood) {

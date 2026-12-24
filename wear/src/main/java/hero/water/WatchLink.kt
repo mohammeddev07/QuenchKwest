@@ -17,6 +17,7 @@ import kotlinx.coroutines.runInterruptible
 data class Held(val state: PhoneState?, val drinks: List<WatchDrink>, val undos: List<WatchDrink>) {
     fun day(now: LocalDateTime) = state?.takeIf { it.ready }?.let { watchDay(it, drinks, undos, now) }
     fun knows(id: String) = drinks.any { it.id == id } || state?.handled?.contains(id) == true
+    fun undid(id: String) = undos.any { it.id == id } || state?.undone?.contains(id) == true
 }
 
 fun newDrinkId() = "${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(8)}"
