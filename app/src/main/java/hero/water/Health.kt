@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.OutcomeReceiver
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.mutableStateOf
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -23,6 +24,7 @@ import java.util.concurrent.TimeUnit
 object Health {
     const val PERMISSION = "android.permission.health.WRITE_HYDRATION"
     val supported get() = BuildConfig.HEALTH_CONNECT_ENABLED && Build.VERSION.SDK_INT >= 34
+    val behind = mutableStateOf(false)
     private val queue = Executors.newSingleThreadExecutor()
 
     fun granted(c: Context) = supported && c.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
@@ -46,7 +48,12 @@ object Health {
     fun catchUp(c: Context) {
         if (!supported) return
         val store = Store(c)
+        behind.value = store.healthBehind
         if (store.health && store.healthBehind && granted(c)) mirrorAll(c)
+    }
+
+    fun retry(c: Context) {
+        if (supported && granted(c)) mirrorAll(c)
     }
 
     fun after(block: () -> Unit) {

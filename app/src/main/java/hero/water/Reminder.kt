@@ -13,6 +13,7 @@ import android.media.AudioAttributes
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.LocalTime
 import kotlin.random.Random
@@ -23,9 +24,16 @@ class Reminder : BroadcastReceiver() {
         if (!store.onboarded) return
         when (i.action) {
             DRINK -> {
-                store.addNow(Drink.Water, i.getIntExtra("ml", store.profile().units.usual), store.profile().goalMl)
+                store.addNow(Drink.Water, i.getIntExtra("ml", store.profile().units.usual), store.goalOn(LocalDate.now()))
                 val pending = goAsync()
                 Health.after { pending.finish() }
+            }
+            SNOOZE -> {
+                c.getSharedPreferences("reminder", Context.MODE_PRIVATE).edit {
+                    putLong("snooze_until", System.currentTimeMillis() + 3_600_000L)
+                }
+                c.getSystemService(NotificationManager::class.java).cancel(ID)
+                refresh(c)
             }
             null -> refresh(c, deliver = true)
             else -> refresh(c)
@@ -34,6 +42,7 @@ class Reminder : BroadcastReceiver() {
 
     companion object {
         private const val DRINK = "hero.water.DRINK"
+        private const val SNOOZE = "hero.water.SNOOZE"
         private const val CHANNEL = "hydration_chime"
         private const val ID = 1
 
@@ -76,8 +85,9 @@ class Reminder : BroadcastReceiver() {
             val yesterday = store.day(now.toLocalDate().minusDays(1))
             val prefs = c.getSharedPreferences("reminder", Context.MODE_PRIVATE)
             val last = prefs.getLong("sent", 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+            val snoozeUntil = prefs.getLong("snooze_until", 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
             val usual = usualTimes(store.recentDays(now.toLocalDate()))
-            fun next(sent: Instant?) = nextReminder(p, now, today, yesterday, sent, usual)
+            fun next(sent: Instant?) = nextReminder(p, now, today, yesterday, sent, usual, snoozeUntil)
             var due = next(last) ?: return
             val allowed = enabled(c)
             if (deliver && due <= now && allowed) {
@@ -91,7 +101,7 @@ class Reminder : BroadcastReceiver() {
 
         fun post(c: Context) {
             val store = Store(c)
-            val p = store.profile()
+            val p = store.profile().copy(goalMl = store.goalOn(LocalDate.now()))
             val today = store.today()
             val (title, text) = nudge(p, today.sumOf { it.effectiveMl }, currentStreak(store.logs().keys))
             val manager = c.getSystemService(NotificationManager::class.java)
@@ -104,6 +114,9 @@ class Reminder : BroadcastReceiver() {
             val log = PendingIntent.getBroadcast(c, 1, Intent(c, Reminder::class.java).setAction(DRINK).putExtra("ml", ml),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_ONE_SHOT)
             notification.addAction(Notification.Action.Builder(null, "+ ${p.units.format(ml)} water", log).build())
+            val snooze = PendingIntent.getBroadcast(c, 2, Intent(c, Reminder::class.java).setAction(SNOOZE),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_ONE_SHOT)
+            notification.addAction(Notification.Action.Builder(null, "Snooze 1h", snooze).build())
             val now = ZonedDateTime.now()
             val bed = now.toLocalDate().atTime(p.sleep).atZone(now.zone).let { if (it <= now) it.plusDays(1) else it }
             val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)

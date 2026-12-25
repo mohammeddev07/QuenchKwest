@@ -3,10 +3,12 @@ package hero.water
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -85,4 +87,60 @@ fun shareExport(c: Context, store: Store) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     c.startActivity(Intent.createChooser(send, "Export hydration data"))
+}
+
+fun importJson(text: String, store: Store): Int {
+    val root = try {
+        JSONObject(text)
+    } catch (e: Exception) {
+        throw IllegalArgumentException("Invalid JSON", e)
+    }
+    val days = root.optJSONArray("days") ?: throw IllegalArgumentException("Missing days array")
+    var imported = 0
+    for (i in 0 until days.length()) {
+        val dayObj = days.optJSONObject(i) ?: throw IllegalArgumentException("Invalid day entry at $i")
+        val dateStr = dayObj.optString("date", "")
+        val date = try {
+            LocalDate.parse(dateStr)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Invalid date: $dateStr", e)
+        }
+        val drinks = dayObj.optJSONArray("drinks") ?: throw IllegalArgumentException("Missing drinks array for $date")
+        val existing = store.day(date)
+        val unmatched = existing.toMutableList()
+        var merged = existing
+        var addedForDay = 0
+        for (j in 0 until drinks.length()) {
+            val item = drinks.optJSONObject(j) ?: continue
+            val timeStr = item.optString("time", "")
+            val time = runCatching { LocalTime.parse(timeStr) }.getOrNull() ?: continue
+            val label = item.optString("drink", "")
+            val drink = Drink.entries.firstOrNull {
+                it.label.equals(label, ignoreCase = true) || it.name.equals(label, ignoreCase = true)
+            } ?: continue
+            val ml = item.optInt("ml", 0)
+            if (ml <= 0) continue
+            val matchIdx = unmatched.indexOfFirst {
+                it.at.hour == time.hour && it.at.minute == time.minute && it.drink == drink && it.ml == ml
+            }
+            if (matchIdx >= 0) {
+                unmatched.removeAt(matchIdx)
+            } else {
+                merged = replaceEntry(merged, null, Entry(time, drink, ml))
+                addedForDay++
+                imported++
+            }
+        }
+        if (addedForDay > 0) {
+            val goal = dayObj.optInt("goal_ml", store.goalOn(date)).coerceIn(1000, 7000)
+            store.putDay(date, encode(merged), goal)
+        }
+    }
+    return imported
+}
+
+fun importFromUri(c: Context, uri: Uri, store: Store): Int {
+    val stream = c.contentResolver.openInputStream(uri) ?: throw IllegalArgumentException("Could not open file")
+    val text = stream.use { it.bufferedReader(Charsets.UTF_8).readText() }
+    return importJson(text, store)
 }

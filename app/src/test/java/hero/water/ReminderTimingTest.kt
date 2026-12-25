@@ -89,4 +89,9 @@ class ReminderTimingTest {
         val early = profile.copy(sleep = LocalTime.of(14, 0))
         assertEquals(at(13), nextReminder(early, at(12), listOf(drink(11)), emptyList(), null, listOf(LocalTime.of(14, 30))))
     }
+
+    @Test fun snoozeDelaysReminderUntilSnoozeEnds() {
+        val snoozed = at(14).toInstant()
+        assertEquals(at(14), nextReminder(profile, at(13), emptyList(), emptyList(), null, snoozeUntil = snoozed))
+    }
 }
