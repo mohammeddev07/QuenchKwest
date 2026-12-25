@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.concurrent.ConcurrentHashMap
 
 private val dayKey = Regex("""(log|goal|marks|at)_\d{4}-\d{2}-\d{2}""")
 
@@ -49,6 +50,7 @@ class Store(context: Context) {
             units = units,
             lb = p.getBoolean("lb", units == Units.FlOz),
             dark = p.getBoolean("dark", false),
+            presets = decodePresets(p.getString("presets", "") ?: ""),
             hiddenDrinks = decodeHiddenDrinks(p.getString("hidden_drinks", "") ?: ""),
             hydrationOverrides = decodeHydrationOverrides(p.getString("hydration_overrides", "") ?: ""),
         )
@@ -63,6 +65,7 @@ class Store(context: Context) {
         .putString("activity", pr.activity.name).putString("climate", pr.climate.name)
         .putInt("wake", pr.wake.toSecondOfDay()).putInt("sleep", pr.sleep.toSecondOfDay())
         .putInt("goal", pr.goalMl).putBoolean("reminders", pr.reminders).putString("units", pr.units.name).putBoolean("lb", pr.lb).putBoolean("dark", pr.dark)
+        .putString("presets", encodePresets(pr.presets))
         .putString("hidden_drinks", encodeHiddenDrinks(pr.hiddenDrinks))
         .putString("hydration_overrides", encodeHydrationOverrides(pr.hydrationOverrides))
         .apply()
@@ -82,7 +85,16 @@ class Store(context: Context) {
 
     var healthBehind: Boolean
         get() = p.getBoolean("health_behind", false)
-        set(v) { p.edit().putBoolean("health_behind", v).apply() }
+        set(v) { p.edit().putBoolean("health_behind", v).apply(); Health.behind.value = v }
+
+    var sawCatHint: Boolean
+        get() = p.getBoolean("saw_cat_hint", false)
+        set(v) { p.edit().putBoolean("saw_cat_hint", v).apply() }
+
+    fun setDayGoal(d: LocalDate, goal: Int, at: Long = System.currentTimeMillis(), push: Boolean = true) {
+        val raw = p.getString("log_$d", "") ?: ""
+        putDay(d, raw, goal.coerceIn(1000, 7000), at, push)
+    }
 
     fun useAccount(uid: String): Boolean {
         migrate()
@@ -91,16 +103,19 @@ class Store(context: Context) {
         }
     }
 
-    private fun showEverywhere() { Widget.refresh(app); Watch.push(app) }
+    private fun showEverywhere() { Widget.refresh(app); Watch.push(app); QuickTile.refresh(app) }
 
-    fun day(d: LocalDate): List<Entry> { migrate(); return decode(p.getString("log_$d", "")!!) }
+    private fun parsed(raw: String): List<Entry> =
+        if (raw.isEmpty()) emptyList() else parseCache.computeIfAbsent(raw, ::decode)
+
+    fun day(d: LocalDate): List<Entry> { migrate(); return parsed(p.getString("log_$d", "")!!) }
     fun today() = day(LocalDate.now())
     fun recentDays(today: LocalDate) = (1L..28L).map { day(today.minusDays(it)) }
 
     fun change(d: LocalDate, old: Entry?, new: Entry?, goal: Int = goalOn(d)) =
         replaceEntry(day(d), old, new).also { putDay(d, encode(it), goal) }
 
-    fun addNow(drink: Drink, ml: Int, goal: Int) = change(LocalDate.now(), null, Entry(LocalTime.now().withNano(0), drink, ml), goal)
+    fun addNow(drink: Drink, ml: Int, goal: Int = goalOn(LocalDate.now())) = change(LocalDate.now(), null, Entry(LocalTime.now().withNano(0), drink, ml), goal)
 
     fun putDay(d: LocalDate, log: String, goal: Int, at: Long = System.currentTimeMillis(), push: Boolean = true) {
         val old = marks(d)
@@ -113,8 +128,12 @@ class Store(context: Context) {
 
     private fun write(d: LocalDate, log: String, goal: Int, marks: Marks, at: Long) {
         val drinksChanged = log != p.getString("log_$d", "")
+        val baseGoal = p.getInt("goal", 2200)
         p.edit().apply {
-            if (log.isEmpty()) remove("log_$d").remove("goal_$d") else putString("log_$d", log).putInt("goal_$d", goal)
+            if (log.isEmpty()) {
+                remove("log_$d")
+                if (goal != baseGoal) putInt("goal_$d", goal) else remove("goal_$d")
+            } else putString("log_$d", log).putInt("goal_$d", goal)
             putString("marks_$d", encodeMarks(marks))
             putLong("at_$d", at)
         }.apply()
@@ -136,13 +155,14 @@ class Store(context: Context) {
 
     companion object {
         var changed: ((LocalDate?, Marks) -> Unit)? = null
+        private val parseCache = ConcurrentHashMap<String, List<Entry>>()
     }
 
     fun logs(): Map<LocalDate, List<Entry>> {
         migrate()
         return p.all.keys.filter { it.startsWith("log_") }.mapNotNull { k ->
             val d = runCatching { LocalDate.parse(k.removePrefix("log_")) }.getOrNull() ?: return@mapNotNull null
-            d to decode(p.getString(k, "")!!)
+            d to parsed(p.getString(k, "")!!)
         }.filter { it.second.isNotEmpty() }.toMap()
     }
 

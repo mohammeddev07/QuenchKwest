@@ -32,10 +32,10 @@ object Watch {
         val (drink, ml) = store.last
         val seen = ids(c)
         return PhoneState(
-            ready = store.onboarded, date = today, log = store.rawDay(today).first, goalMl = p.goalMl, wake = p.wake, sleep = p.sleep,
+            ready = store.onboarded, date = today, log = store.rawDay(today).first, goalMl = store.goalOn(today), wake = p.wake, sleep = p.sleep,
             units = p.units, streak = currentStreak(store.logs().keys, today), drink = drink, ml = ml,
             handled = seen.getStringSet("handled", emptySet())!!.toSet(), undone = seen.getStringSet("undone", emptySet())!!.toSet(),
-            hiddenDrinks = p.hiddenDrinks,
+            buddy = p.buddy, presets = p.presets, hiddenDrinks = p.hiddenDrinks,
         )
     }
 
@@ -72,7 +72,7 @@ object Watch {
         val inbox = sortInbox(drinks, undos, seen.getStringSet("handled", emptySet())!!, seen.getStringSet("undone", emptySet())!!)
         seen.edit(commit = true) { putStringSet("handled", inbox.handled).putStringSet("undone", inbox.undone) }
         val store = Store(c)
-        fun goal(d: LocalDate) = if (d == LocalDate.now()) store.profile().goalMl else store.goalOn(d)
+        fun goal(d: LocalDate) = store.goalOn(d)
         inbox.add.forEach { store.change(it.date, null, it.entry, goal(it.date)) }
         inbox.remove.forEach { store.change(it.date, it.entry, null, goal(it.date)) }
         inbox.add.filter { it.date == LocalDate.now() }.maxByOrNull { it.id }?.let { store.last = it.entry.drink to it.entry.ml }

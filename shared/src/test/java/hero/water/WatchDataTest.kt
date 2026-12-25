@@ -3,6 +3,7 @@ package hero.water
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -123,10 +124,31 @@ class WatchDataTest {
         val decoded = decodeState(encodeState(withHidden))
         assertEquals(setOf(Drink.Coffee, Drink.Soda), decoded?.hiddenDrinks)
 
-        val legacyJson = org.json.JSONObject(encodeState(withHidden)).apply { remove("hidden") }.toString()
+        val legacyJson = JSONObject(encodeState(withHidden)).apply { remove("hidden") }.toString()
         assertEquals(emptySet<Drink>(), decodeState(legacyJson)?.hiddenDrinks)
 
         val day = watchDay(state.copy(hiddenDrinks = setOf(Drink.Juice, Drink.Sports)), emptyList(), emptyList(), noon)
         assertEquals(setOf(Drink.Juice, Drink.Sports), day.hiddenDrinks)
+    }
+
+    @Test fun buddyAndPresetsRoundTripThroughState() {
+        val presets = listOf(Preset(Drink.Coffee, 240, "Morning cup"), Preset(Drink.Tea, 300))
+        val rich = state.copy(buddy = Buddy.Coffee, presets = presets)
+        assertEquals(rich, decodeState(encodeState(rich)))
+    }
+
+    @Test fun missingBuddyAndPresetsDefaultGracefully() {
+        val legacy = JSONObject(encodeState(state.copy(buddy = Buddy.Cola, presets = listOf(Preset(Drink.Water, 500, "Bottle")))))
+            .apply { remove("buddy"); remove("presets") }.toString()
+        val decoded = decodeState(legacy)
+        assertEquals(Buddy.Water, decoded?.buddy)
+        assertEquals(emptyList<Preset>(), decoded?.presets)
+    }
+
+    @Test fun watchDayPropagatesBuddyAndPresets() {
+        val presets = listOf(Preset(Drink.Milk, 250, "Warm milk"), Preset(Drink.Juice, 200))
+        val day = watchDay(state.copy(buddy = Buddy.Milk, presets = presets), emptyList(), emptyList(), noon)
+        assertEquals(Buddy.Milk, day.buddy)
+        assertEquals(presets, day.presets)
     }
 }

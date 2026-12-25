@@ -78,6 +78,20 @@ enum class Units(val label: String) {
         (if (this == Ml) goalMl + 50 * dir else toMl((goalMl / ML_PER_FLOZ).roundToInt() + 2 * dir)).coerceIn(1000, 6000)
 }
 
+data class Preset(val drink: Drink, val ml: Int, val name: String = "") : java.io.Serializable
+
+fun encodePresets(presets: List<Preset>) = presets.take(4).joinToString(";") {
+    "${it.drink.name},${it.ml},${it.name.replace(";", "").replace(",", "").trim()}"
+}
+
+fun decodePresets(s: String): List<Preset> = s.split(";").mapNotNull { part ->
+    val p = part.split(",", limit = 3)
+    if (p.size < 2) return@mapNotNull null
+    val drink = Drink.entries.firstOrNull { it.name == p[0] } ?: return@mapNotNull null
+    val ml = p[1].toIntOrNull()?.takeIf { it in 25..2000 } ?: return@mapNotNull null
+    Preset(drink, ml, p.getOrElse(2) { "" }.trim())
+}.take(4)
+
 fun encodeHiddenDrinks(hidden: Set<Drink>) =
     hidden.filter { it != Drink.Water }.sortedBy { it.ordinal }.joinToString(",") { it.name }
 
@@ -109,6 +123,7 @@ data class Profile(
     val units: Units = Units.Ml,
     val lb: Boolean = false,
     val dark: Boolean = false,
+    val presets: List<Preset> = emptyList(),
     val hiddenDrinks: Set<Drink> = emptySet(),
     val hydrationOverrides: Map<Drink, Float> = emptyMap(),
 ) : java.io.Serializable
