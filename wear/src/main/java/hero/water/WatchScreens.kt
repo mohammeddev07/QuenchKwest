@@ -162,9 +162,12 @@ private fun Today(day: WatchDay, onAdd: (Drink, Int) -> Unit, onPick: (Drink) ->
             item {
                 DrinkButton("Other amount", Drink.Water, Modifier.transformedHeight(this, morph), SurfaceTransformation(morph)) { onPick(Drink.Water) }
             }
-            item { Heading("Other drinks") }
-            Drink.entries.filter { it != Drink.Water }.forEach { drink ->
-                item { DrinkButton(drink.label, drink, Modifier.transformedHeight(this, morph), SurfaceTransformation(morph)) { onPick(drink) } }
+            val others = Drink.entries.filter { it != Drink.Water && it !in day.hiddenDrinks }
+            if (others.isNotEmpty()) {
+                item { Heading("Other drinks") }
+                others.forEach { drink ->
+                    item { DrinkButton(drink.label, drink, Modifier.transformedHeight(this, morph), SurfaceTransformation(morph)) { onPick(drink) } }
+                }
             }
         }
     }

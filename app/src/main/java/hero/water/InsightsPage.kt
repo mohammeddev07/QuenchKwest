@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -63,6 +64,7 @@ fun InsightsPage(
     goalOn: (LocalDate) -> Int,
     streak: Streak,
     today: LocalDate,
+    onShare: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -71,7 +73,8 @@ fun InsightsPage(
             Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton("Back to history", onBack) { Chevron(left = true) }
-                    Text("Insights", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.history_insights), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    IconButton(stringResource(R.string.share_weekly_card), onShare) { ShareGlyph(Modifier.fillMaxSize()) }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     DiaryCard(p.buddy, logs, goalOn, streak.frozen, today)

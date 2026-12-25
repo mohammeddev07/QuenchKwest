@@ -81,6 +81,8 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 
 fun fillColor(b: Buddy) = if (b == Buddy.Milk) b.accent else b.liquid
 
@@ -99,6 +101,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
     var editing by rememberSaveable { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
     var adding by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val toasts = rememberToastStackState()
+    val ctx = LocalContext.current
 
     fun change(d: LocalDate, old: Entry?, new: Entry?, goal: Int = store.goalOn(d)): List<Entry> {
         val capped = if (new != null && d == LocalDate.now()) new.copy(at = minOf(new.at, LocalTime.now().withNano(0))) else new
@@ -119,10 +122,13 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
             Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()
                 .then(if (showInsights) Modifier.clearAndSetSemantics {} else Modifier)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton("Back", onBack) { Chevron(left = true) }
-                    Text("History", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(stringResource(R.string.back), onBack) { Chevron(left = true) }
+                    Text(stringResource(R.string.history_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     TextButton({ showInsights = true }) {
-                        Text("Insights", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+                        Text(stringResource(R.string.history_insights), style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+                    }
+                    IconButton(stringResource(R.string.share_weekly_card), { shareWeeklyCard(ctx, p, store.logs(), store::goalOn, streak, today) }) {
+                        ShareGlyph(Modifier.fillMaxSize())
                     }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -159,7 +165,15 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
     AnimatedVisibility(showInsights, enter = slideInHorizontally(tween(380)) { it }, exit = slideOutHorizontally(tween(320)) { it }) {
         val logs = remember(history, rev) { store.logs() }
         val insights = remember(logs, today) { insightsOf(logs, today) }
-        InsightsPage(p, insights, logs, store::goalOn, streak, today) { showInsights = false }
+        InsightsPage(
+            p,
+            insights,
+            logs,
+            store::goalOn,
+            streak,
+            today,
+            onShare = { shareWeeklyCard(ctx, p, logs, store::goalOn, streak, today) },
+        ) { showInsights = false }
     }
 
     adding?.let { d ->

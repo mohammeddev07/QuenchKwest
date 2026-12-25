@@ -6,6 +6,9 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import android.Manifest
+import android.app.Activity as AndroidActivity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -73,7 +76,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -81,8 +86,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import java.time.LocalTime
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -90,7 +98,7 @@ private enum class Step { Welcome, Buddy, Gender, Weight, Mouthful, Activity, Cl
 
 
 @Composable
-fun Onboarding(onDone: (Profile) -> Unit) {
+fun Onboarding(onDone: (Profile) -> Unit, onRestored: () -> Unit = {}) {
     var step by rememberSaveable { mutableStateOf(Step.Welcome) }
     var p by rememberSaveable { mutableStateOf(Profile()) }
     var goalTouched by rememberSaveable { mutableStateOf(false) }
@@ -135,7 +143,7 @@ fun Onboarding(onDone: (Profile) -> Unit) {
             val pageHeight = if (s == Step.Welcome) maxHeight else maxOf(maxHeight, 600.dp * LocalDensity.current.fontScale)
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).height(pageHeight).padding(horizontal = 24.dp)) {
                 when (s) {
-                    Step.Welcome -> Welcome(compact, next)
+                    Step.Welcome -> Welcome(compact, next, onRestored)
                     Step.Buddy -> BuddyPage(p.buddy, next) { p = p.copy(buddy = it) }
                     Step.Gender -> Question("How should we size your goal?", "Bodies use water differently. This only tunes the math.") {
                         Gender.entries.forEachIndexed { i, g ->
@@ -218,16 +226,36 @@ private fun Bottom(text: String, enabled: Boolean = true, onClick: () -> Unit) {
 }
 
 
+private tailrec fun Context.findActivity(): AndroidActivity? = when (this) {
+    is AndroidActivity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.Welcome(compact: Boolean, next: () -> Unit) {
-    var arrived by remember { mutableStateOf(false) }
-    val x = remember { Animatable(-1.4f) }
-    LaunchedEffect(Unit) { x.animateTo(0f, tween(1500, easing = FastOutSlowInEasing)); arrived = true }
+private fun androidx.compose.foundation.layout.ColumnScope.Welcome(compact: Boolean, next: () -> Unit, onRestored: () -> Unit) {
+    val reducedMotion = LocalReducedMotion.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var arrived by remember { mutableStateOf(reducedMotion) }
+    val x = remember { Animatable(if (reducedMotion) 0f else -1.4f) }
+    var restoring by remember { mutableStateOf(false) }
+    var restoreMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) {
+            x.snapTo(0f)
+            arrived = true
+        } else {
+            x.animateTo(0f, tween(1500, easing = FastOutSlowInEasing))
+            arrived = true
+        }
+    }
     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
         BoxWithConstraints(Modifier.fillMaxWidth().height(if (compact) 150.dp else 240.dp), contentAlignment = Alignment.BottomCenter) {
             val w = maxWidth
-            val pop by animateFloatAsState(if (arrived) 1f else 0f, spring(.45f, Spring.StiffnessLow), label = "bubble")
+            val animPop by animateFloatAsState(if (arrived) 1f else 0f, spring(.45f, Spring.StiffnessLow), label = "bubble")
+            val pop = if (reducedMotion) (if (arrived) 1f else 0f) else animPop
             Box(Modifier.align(Alignment.TopCenter).offset(x = 70.dp).graphicsLayer {
                 alpha = pop.coerceIn(0f, 1f); scaleX = .6f + .4f * pop; scaleY = .6f + .4f * pop
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
@@ -250,11 +278,60 @@ private fun androidx.compose.foundation.layout.ColumnScope.Welcome(compact: Bool
         } else Spacer(Modifier.height(130.dp))
         Spacer(Modifier.height(24.dp))
     }
-    Box(Modifier.enter(3)) { Bottom("Get started", onClick = next) }
+    Box(Modifier.enter(3)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(12.dp))
+            BigButton("Get started", enabled = !restoring, onClick = next)
+            TextButton(
+                onClick = {
+                    val activity = ctx.findActivity() ?: return@TextButton
+                    restoring = true
+                    restoreMessage = null
+                    scope.launch {
+                        try {
+                            if (Sync.signInAndRestore(activity)) {
+                                onRestored()
+                            } else {
+                                restoreMessage = ctx.getString(R.string.onboarding_no_backup)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: GetCredentialCancellationException) {
+                        } catch (_: NoCredentialException) {
+                            restoreMessage = ctx.getString(R.string.onboarding_no_account)
+                        } catch (_: Exception) {
+                            restoreMessage = ctx.getString(R.string.onboarding_signin_error)
+                        } finally {
+                            restoring = false
+                        }
+                    }
+                },
+                enabled = !restoring,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+            ) {
+                Text(
+                    stringResource(if (restoring) R.string.onboarding_restoring else R.string.onboarding_restore_button),
+                    style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                )
+            }
+            restoreMessage?.let { msg ->
+                Text(
+                    msg,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable
 private fun Bobbing(i: Int, content: @Composable () -> Unit) {
+    if (LocalReducedMotion.current) {
+        content()
+        return
+    }
     val y = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(i * 180L)

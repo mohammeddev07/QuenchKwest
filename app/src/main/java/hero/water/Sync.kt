@@ -37,6 +37,26 @@ object Sync {
     val user: FirebaseUser? get() = Firebase.auth.currentUser
     private val listeners = mutableListOf<ListenerRegistration>()
 
+    suspend fun signInAndRestore(activity: Activity): Boolean {
+        val google = GetSignInWithGoogleOption.Builder(activity.getString(R.string.default_web_client_id)).build()
+        val cred = CredentialManager.create(activity).getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(google).build()).credential
+        check(cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) { "Unexpected credential ${cred.type}" }
+        val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+        Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        val uid = user?.uid ?: return false
+        val snap = Firebase.firestore.document("users/$uid").get().await()
+        val restored = profileOf(snap)
+        val store = Store(activity)
+        if (restored != null) {
+            store.save(restored, at = snap.getLong("at") ?: System.currentTimeMillis(), push = false)
+            start(activity)
+            version.intValue++
+            return true
+        }
+        start(activity)
+        return false
+    }
+
     suspend fun signIn(activity: Activity) {
         val google = GetSignInWithGoogleOption.Builder(activity.getString(R.string.default_web_client_id)).build()
         val cred = CredentialManager.create(activity).getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(google).build()).credential
@@ -82,7 +102,10 @@ object Sync {
                 "buddy" to p.buddy.name, "gender" to p.gender.name, "weight" to p.weightKg, "activity" to p.activity.name,
                 "climate" to p.climate.name, "wake" to p.wake.toSecondOfDay(), "sleep" to p.sleep.toSecondOfDay(),
                 "goal" to p.goalMl, "reminders" to p.reminders, "units" to p.units.name, "lb" to p.lb, "dark" to p.dark,
-                "presets" to encodePresets(p.presets), "at" to maxOf(store.profileStamp(), 1L),
+                "presets" to encodePresets(p.presets),
+                "hidden_drinks" to encodeHiddenDrinks(p.hiddenDrinks),
+                "hydration_overrides" to encodeHydrationOverrides(p.hydrationOverrides),
+                "at" to maxOf(store.profileStamp(), 1L),
             ))
         }
         var first = true
@@ -168,6 +191,8 @@ object Sync {
             goalMl = s.getLong("goal")!!.toInt(), reminders = s.getBoolean("reminders") ?: false,
             units = units, lb = s.getBoolean("lb") ?: (units == Units.FlOz), dark = s.getBoolean("dark") ?: false,
             presets = decodePresets(s.getString("presets") ?: ""),
+            hiddenDrinks = decodeHiddenDrinks(s.getString("hidden_drinks") ?: ""),
+            hydrationOverrides = decodeHydrationOverrides(s.getString("hydration_overrides") ?: ""),
         )
     }.getOrNull()
 

@@ -17,7 +17,7 @@ import org.json.JSONObject
 
 fun exportJson(p: Profile, logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate) -> Int, today: LocalDate = LocalDate.now(), now: LocalDateTime = LocalDateTime.now()): JSONObject {
     val days = logs.toSortedMap()
-    val stats = days.mapValues { (d, es) -> DayStat(es.sumOf { it.effectiveMl }, goalOn(d)) }
+    val stats = days.mapValues { (d, es) -> DayStat(es.sumOf { p.effectiveMl(it) }, goalOn(d)) }
     val hhmm = DateTimeFormatter.ofPattern("HH:mm")
     fun avg(xs: Collection<DayStat>) = if (xs.isEmpty()) 0 else xs.sumOf { it.ml } / xs.size
     val last7 = stats.filterKeys { it > today.minusDays(7) && it <= today }.values
@@ -39,7 +39,7 @@ fun exportJson(p: Profile, logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate
             .put("wake_time", p.wake.format(hhmm))
             .put("bed_time", p.sleep.format(hhmm))
             .put("current_daily_goal_ml", p.goalMl))
-        .put("hydration_factors", JSONObject().apply { Drink.entries.forEach { put(it.label, Math.round(it.hydration * 100) / 100.0) } })
+        .put("hydration_factors", JSONObject().apply { Drink.entries.forEach { put(it.label, Math.round(p.hydrationOf(it) * 100) / 100.0) } })
         .put("summary", JSONObject()
             .put("days_logged", days.size)
             .put("first_day", days.keys.firstOrNull()?.toString() ?: JSONObject.NULL)
@@ -63,7 +63,7 @@ fun exportJson(p: Profile, logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate
                     .put("drinks", JSONArray().apply {
                         es.sortedBy { it.at }.forEach {
                             put(JSONObject().put("time", it.at.format(hhmm)).put("drink", it.drink.label)
-                                .put("ml", it.ml).put("effective_ml", it.effectiveMl))
+                                .put("ml", it.ml).put("effective_ml", p.effectiveMl(it)))
                         }
                     }))
             }
@@ -82,6 +82,37 @@ fun shareExport(c: Context, store: Store) {
         type = "application/json"
         putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_TEXT, prompt)
+        putExtra(Intent.EXTRA_SUBJECT, "QuenchKwest hydration log")
+        clipData = ClipData.newRawUri(file.name, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    c.startActivity(Intent.createChooser(send, "Export hydration data"))
+}
+
+fun exportCsv(p: Profile, logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate) -> Int): String {
+    val hhmm = DateTimeFormatter.ofPattern("HH:mm")
+    val rows = buildList {
+        add("date,weekday,time,drink,ml,hydration_factor,effective_ml,daily_goal_ml")
+        for ((d, es) in logs.toSortedMap()) {
+            val weekday = d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+            val goal = goalOn(d)
+            for (e in es.sortedBy { it.at }) {
+                val factor = "%.2f".format(Locale.US, p.hydrationOf(e.drink))
+                add("$d,$weekday,${e.at.format(hhmm)},${e.drink.label},${e.ml},$factor,${p.effectiveMl(e)},$goal")
+            }
+        }
+    }
+    return rows.joinToString("\n")
+}
+
+fun shareCsvExport(c: Context, store: Store) {
+    val csv = exportCsv(store.profile(), store.logs(), store::goalOn)
+    val dir = File(c.cacheDir, "exports").apply { mkdirs() }
+    val file = File(dir, "quenchkwest-${LocalDate.now()}.csv").apply { writeText(csv) }
+    val uri = FileProvider.getUriForFile(c, "${c.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/csv"
+        putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_SUBJECT, "QuenchKwest hydration log")
         clipData = ClipData.newRawUri(file.name, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

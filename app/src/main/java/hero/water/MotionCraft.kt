@@ -1,8 +1,9 @@
 package hero.water
 
-import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -69,7 +70,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -114,6 +114,10 @@ fun NumberOdometer(
     style: TextStyle,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalReducedMotion.current) {
+        Text(text, style = style, modifier = modifier)
+        return
+    }
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         text.forEachIndexed { index, ch ->
             if (ch.isDigit()) {
@@ -144,16 +148,12 @@ fun DecodeText(
     modifier: Modifier = Modifier,
     textAlign: TextAlign = TextAlign.Start,
 ) {
-    val ctx = LocalContext.current
-    val calm = remember {
-        Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    if (LocalReducedMotion.current) {
+        Text(text, style = style, textAlign = textAlign, modifier = modifier)
+        return
     }
-    var shown by remember(text) { mutableStateOf(if (calm) text else decodeFrame(text, 0f, 0)) }
-    LaunchedEffect(text, calm) {
-        if (calm) {
-            shown = text
-            return@LaunchedEffect
-        }
+    var shown by remember(text) { mutableStateOf(decodeFrame(text, 0f, 0)) }
+    LaunchedEffect(text) {
         val steps = 16
         for (i in 0..steps) {
             shown = decodeFrame(text, i / steps.toFloat(), i)
@@ -171,11 +171,16 @@ fun CheckmarkDraw(
     modifier: Modifier = Modifier,
     strokeWidth: Dp = 2.2.dp,
 ) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(visible) {
+    val reducedMotion = LocalReducedMotion.current
+    val progress = remember { Animatable(if (reducedMotion && visible) 1f else 0f) }
+    LaunchedEffect(visible, reducedMotion) {
         if (visible) {
-            progress.snapTo(0f)
-            progress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+            if (reducedMotion) {
+                progress.snapTo(1f)
+            } else {
+                progress.snapTo(0f)
+                progress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+            }
         } else {
             progress.snapTo(0f)
         }
@@ -259,7 +264,9 @@ fun ToastStack(
     }
     if (count == 0) return
 
-    val expandProgress by animateFloatAsState(if (expanded) 1f else 0f, spring(0.68f, Spring.StiffnessMediumLow), label = "toastExp")
+    val reducedMotion = LocalReducedMotion.current
+    val animatedExpand by animateFloatAsState(if (expanded) 1f else 0f, spring(0.68f, Spring.StiffnessMediumLow), label = "toastExp")
+    val expandProgress = if (reducedMotion) (if (expanded) 1f else 0f) else animatedExpand
     val itemH = 56.dp
     val stackH = if (count == 1) itemH else (itemH + 10.dp * (count - 1).coerceAtMost(2)) +
         ((itemH + 8.dp) * (count - 1) - 10.dp * (count - 1).coerceAtMost(2)) * expandProgress
@@ -350,6 +357,7 @@ fun SwipeDeleteCollapseRow(
     modifier: Modifier = Modifier,
     content: @Composable (triggerDelete: () -> Unit) -> Unit,
 ) {
+    val reducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -364,18 +372,23 @@ fun SwipeDeleteCollapseRow(
         if (collapsing) return
         collapsing = true
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        scope.launch {
-            delay(270)
+        if (reducedMotion) {
             currentDelete()
+        } else {
+            scope.launch {
+                delay(270)
+                currentDelete()
+            }
         }
     }
 
-    val foldProgress by animateFloatAsState(if (collapsing) 1f else 0f, tween(250, easing = FastOutSlowInEasing), label = "fold")
+    val animatedFold by animateFloatAsState(if (collapsing) 1f else 0f, tween(250, easing = FastOutSlowInEasing), label = "fold")
+    val foldProgress = if (reducedMotion) 0f else animatedFold
 
     AnimatedVisibility(
         visible = !collapsing,
-        enter = expandVertically(),
-        exit = shrinkVertically(tween(260, easing = FastOutSlowInEasing)) + fadeOut(tween(200)),
+        enter = if (reducedMotion) EnterTransition.None else expandVertically(),
+        exit = if (reducedMotion) ExitTransition.None else shrinkVertically(tween(260, easing = FastOutSlowInEasing)) + fadeOut(tween(200)),
         modifier = modifier
             .graphicsLayer {
                 scaleY = 1f - 0.65f * foldProgress
@@ -394,7 +407,8 @@ fun SwipeDeleteCollapseRow(
             if (revealedPx > 2f) {
                 val stretchW = with(density) { revealedPx.toDp() }.coerceAtLeast(20.dp)
                 val ready = revealedPx >= deleteThresholdPx
-                val actionScale by animateFloatAsState(if (ready) 1.16f else 0.92f, spring(0.5f, Spring.StiffnessMedium), label = "actS")
+                val animatedActionScale by animateFloatAsState(if (ready) 1.16f else 0.92f, spring(0.5f, Spring.StiffnessMedium), label = "actS")
+                val actionScale = if (reducedMotion) 1f else animatedActionScale
                 Box(Modifier.matchParentSize()) {
                     Box(
                         Modifier
@@ -441,7 +455,10 @@ fun SwipeDeleteCollapseRow(
                                 triggerDelete()
                             } else {
                                 crossed = false
-                                scope.launch { swipeX.animateTo(0f, spring(0.65f, Spring.StiffnessMediumLow)) }
+                                scope.launch {
+                                    if (reducedMotion) swipeX.snapTo(0f)
+                                    else swipeX.animateTo(0f, spring(0.65f, Spring.StiffnessMediumLow))
+                                }
                             }
                         },
                     ),

@@ -124,6 +124,7 @@ fun MagneticButton(
     onDragStep: ((Int) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val reducedMotion = LocalReducedMotion.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val maxLeanPx = with(density) { 7.dp.toPx() }
@@ -136,13 +137,20 @@ fun MagneticButton(
     val currentClick by rememberUpdatedState(onClick)
     val currentDragStep by rememberUpdatedState(onDragStep)
 
-    val outerX by animateFloatAsState(leanTarget.x, spring(0.55f, Spring.StiffnessMediumLow), label = "magOuterX")
-    val outerY by animateFloatAsState(leanTarget.y, spring(0.55f, Spring.StiffnessMediumLow), label = "magOuterY")
-    val labelX by animateFloatAsState(leanTarget.x * 0.85f, spring(0.45f, Spring.StiffnessMediumLow), label = "magLabelX")
-    val labelY by animateFloatAsState(leanTarget.y * 0.85f, spring(0.45f, Spring.StiffnessMediumLow), label = "magLabelY")
-    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(0.5f, Spring.StiffnessMedium), label = "magScale")
-    val spin by animateFloatAsState(spinTarget, spring(0.45f, Spring.StiffnessMediumLow), label = "velSpin")
-    val tiltY by animateFloatAsState(tiltYTarget, spring(0.5f, Spring.StiffnessMediumLow), label = "velTiltY")
+    val animOuterX by animateFloatAsState(if (reducedMotion) 0f else leanTarget.x, spring(0.55f, Spring.StiffnessMediumLow), label = "magOuterX")
+    val animOuterY by animateFloatAsState(if (reducedMotion) 0f else leanTarget.y, spring(0.55f, Spring.StiffnessMediumLow), label = "magOuterY")
+    val animLabelX by animateFloatAsState(if (reducedMotion) 0f else leanTarget.x * 0.85f, spring(0.45f, Spring.StiffnessMediumLow), label = "magLabelX")
+    val animLabelY by animateFloatAsState(if (reducedMotion) 0f else leanTarget.y * 0.85f, spring(0.45f, Spring.StiffnessMediumLow), label = "magLabelY")
+    val animScale by animateFloatAsState(if (pressed && !reducedMotion) 0.95f else 1f, spring(0.5f, Spring.StiffnessMedium), label = "magScale")
+    val animSpin by animateFloatAsState(if (reducedMotion) 0f else spinTarget, spring(0.45f, Spring.StiffnessMediumLow), label = "velSpin")
+    val animTiltY by animateFloatAsState(if (reducedMotion) 0f else tiltYTarget, spring(0.5f, Spring.StiffnessMediumLow), label = "velTiltY")
+    val outerX = if (reducedMotion) 0f else animOuterX
+    val outerY = if (reducedMotion) 0f else animOuterY
+    val labelX = if (reducedMotion) 0f else animLabelX
+    val labelY = if (reducedMotion) 0f else animLabelY
+    val scale = if (reducedMotion) 1f else animScale
+    val spin = if (reducedMotion) 0f else animSpin
+    val tiltY = if (reducedMotion) 0f else animTiltY
 
     Box(
         modifier
@@ -274,6 +282,7 @@ fun ProgressMorphButton(
     onDragStep: ((Int) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val reducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -291,14 +300,22 @@ fun ProgressMorphButton(
     val currentClick by rememberUpdatedState(onClick)
     val currentDragStep by rememberUpdatedState(onDragStep)
 
-    LaunchedEffect(busy) {
+    LaunchedEffect(busy, reducedMotion) {
         if (busy == null) return@LaunchedEffect
         if (busy) {
             phase = ProgressButtonPhase.Filling
-            barProgress.snapTo(0.08f)
-            barProgress.animateTo(0.86f, tween(1600, easing = CubicBezierEasing(0.15f, 0.85f, 0.3f, 1f)))
+            if (reducedMotion) {
+                barProgress.snapTo(1f)
+            } else {
+                barProgress.snapTo(0.08f)
+                barProgress.animateTo(0.86f, tween(1600, easing = CubicBezierEasing(0.15f, 0.85f, 0.3f, 1f)))
+            }
         } else if (phase == ProgressButtonPhase.Filling) {
-            barProgress.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            if (reducedMotion) {
+                barProgress.snapTo(1f)
+            } else {
+                barProgress.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            }
             phase = ProgressButtonPhase.BlueDone
             delay(650)
             phase = ProgressButtonPhase.Idle
@@ -314,44 +331,57 @@ fun ProgressMorphButton(
         currentClick()
         animation?.cancel()
         animation = scope.launch {
-            phase = ProgressButtonPhase.Filling
-            barProgress.snapTo(0f)
-            barProgress.animateTo(1f, tween(380, easing = CubicBezierEasing(0.22f, 0.9f, 0.35f, 1f)))
-            phase = ProgressButtonPhase.BlueDone
-            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-            delay(520)
-            phase = ProgressButtonPhase.Idle
-            barProgress.snapTo(0f)
+            if (reducedMotion) {
+                phase = ProgressButtonPhase.BlueDone
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                delay(520)
+                phase = ProgressButtonPhase.Idle
+            } else {
+                phase = ProgressButtonPhase.Filling
+                barProgress.snapTo(0f)
+                barProgress.animateTo(1f, tween(380, easing = CubicBezierEasing(0.22f, 0.9f, 0.35f, 1f)))
+                phase = ProgressButtonPhase.BlueDone
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                delay(520)
+                phase = ProgressButtonPhase.Idle
+                barProgress.snapTo(0f)
+            }
         }
     }
 
-    val outerX by animateFloatAsState(leanTarget.x, spring(0.55f, Spring.StiffnessMediumLow), label = "pMagX")
-    val outerY by animateFloatAsState(leanTarget.y, spring(0.55f, Spring.StiffnessMediumLow), label = "pMagY")
-    val labelX by animateFloatAsState(leanTarget.x * 0.85f, spring(0.45f, Spring.StiffnessMediumLow), label = "pLabX")
-    val labelY by animateFloatAsState(leanTarget.y * 0.85f, spring(0.45f, Spring.StiffnessMediumLow), label = "pLabY")
-    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(0.5f, Spring.StiffnessMedium), label = "pScale")
-    val spin by animateFloatAsState(spinTarget, spring(0.45f, Spring.StiffnessMediumLow), label = "pSpin")
-    val tiltY by animateFloatAsState(tiltYTarget, spring(0.5f, Spring.StiffnessMediumLow), label = "pTilt")
+    val animOuterX by animateFloatAsState(if (reducedMotion) 0f else leanTarget.x, spring(0.55f, Spring.StiffnessMediumLow), label = "pMagX")
+    val animOuterY by animateFloatAsState(if (reducedMotion) 0f else leanTarget.y, spring(0.55f, Spring.StiffnessMediumLow), label = "pMagY")
+    val animLabelX by animateFloatAsState(if (reducedMotion) 0f else leanTarget.x * 0.85f, spring(0.45f, Spring.StiffnessMediumLow), label = "pLabX")
+    val animLabelY by animateFloatAsState(if (reducedMotion) 0f else leanTarget.y * 0.85f, spring(0.45f, Spring.StiffnessMediumLow), label = "pLabY")
+    val animScale by animateFloatAsState(if (pressed && !reducedMotion) 0.95f else 1f, spring(0.5f, Spring.StiffnessMedium), label = "pScale")
+    val animSpin by animateFloatAsState(if (reducedMotion) 0f else spinTarget, spring(0.45f, Spring.StiffnessMediumLow), label = "pSpin")
+    val animTiltY by animateFloatAsState(if (reducedMotion) 0f else tiltYTarget, spring(0.5f, Spring.StiffnessMediumLow), label = "pTilt")
+    val outerX = if (reducedMotion) 0f else animOuterX
+    val outerY = if (reducedMotion) 0f else animOuterY
+    val labelX = if (reducedMotion) 0f else animLabelX
+    val labelY = if (reducedMotion) 0f else animLabelY
+    val scale = if (reducedMotion) 1f else animScale
+    val spin = if (reducedMotion) 0f else animSpin
+    val tiltY = if (reducedMotion) 0f else animTiltY
 
-    val barHeight by animateDpAsState(
+    val animatedBarHeight by animateDpAsState(
         when (phase) {
             ProgressButtonPhase.Idle -> 60.dp
-            ProgressButtonPhase.Filling -> 22.dp
+            ProgressButtonPhase.Filling -> if (reducedMotion) 60.dp else 22.dp
             ProgressButtonPhase.BlueDone -> 60.dp
         },
         spring(0.65f, Spring.StiffnessMediumLow),
         label = "morphH",
     )
-    val containerColor by animateColorAsState(
-        when {
-            !enabled && phase == ProgressButtonPhase.Idle -> MaterialTheme.colorScheme.outline
-            phase == ProgressButtonPhase.Filling -> MaterialTheme.colorScheme.surfaceVariant
-            phase == ProgressButtonPhase.BlueDone -> ProgressBlue
-            else -> MaterialTheme.colorScheme.primary
-        },
-        tween(260),
-        label = "morphCol",
-    )
+    val barHeight = if (reducedMotion) 60.dp else animatedBarHeight
+    val targetContainerColor = when {
+        !enabled && phase == ProgressButtonPhase.Idle -> MaterialTheme.colorScheme.outline
+        phase == ProgressButtonPhase.Filling -> MaterialTheme.colorScheme.surfaceVariant
+        phase == ProgressButtonPhase.BlueDone -> ProgressBlue
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val animatedContainerColor by animateColorAsState(targetContainerColor, tween(260), label = "morphCol")
+    val containerColor = if (reducedMotion) targetContainerColor else animatedContainerColor
     val labelColor = when {
         !enabled && phase == ProgressButtonPhase.Idle -> MaterialTheme.colorScheme.onSurfaceVariant
         phase == ProgressButtonPhase.BlueDone -> Color.White
@@ -501,6 +531,12 @@ fun SkeletonHandoff(
     skeleton: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    if (LocalReducedMotion.current) {
+        Box(modifier) {
+            if (ready) content() else skeleton()
+        }
+        return
+    }
     val handoff = remember { Animatable(if (ready) 1f else 0f) }
     LaunchedEffect(ready) {
         if (ready) {
@@ -589,6 +625,7 @@ fun VelocityTiltBox(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val reducedMotion = LocalReducedMotion.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val stepPx = with(density) { 28.dp.toPx() }
@@ -596,8 +633,10 @@ fun VelocityTiltBox(
     var pressed by remember { mutableStateOf(false) }
     val currentClick by rememberUpdatedState(onClick)
     val currentStep by rememberUpdatedState(onDragStep)
-    val spin by animateFloatAsState(spinTarget, spring(0.42f, Spring.StiffnessMediumLow), label = "vtSpin")
-    val scale by animateFloatAsState(if (pressed) 0.94f else 1f, spring(0.5f, Spring.StiffnessMedium), label = "vtScale")
+    val animSpin by animateFloatAsState(if (reducedMotion) 0f else spinTarget, spring(0.42f, Spring.StiffnessMediumLow), label = "vtSpin")
+    val animScale by animateFloatAsState(if (pressed && !reducedMotion) 0.94f else 1f, spring(0.5f, Spring.StiffnessMedium), label = "vtScale")
+    val spin = if (reducedMotion) 0f else animSpin
+    val scale = if (reducedMotion) 1f else animScale
 
     Box(
         modifier
