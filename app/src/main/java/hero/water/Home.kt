@@ -25,6 +25,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.Orientation
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -133,8 +135,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -190,11 +194,13 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
     var catAnim by remember { mutableStateOf<CatAnim?>(null) }
     var burst by remember { mutableIntStateOf(0) }
     var editing by rememberSaveable { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
+    var showCatHint by remember { mutableStateOf(!store.sawCatHint) }
     val toasts = rememberToastStackState()
     val haptic = LocalHapticFeedback.current
 
+    val todayGoal = remember(day, rev, p.goalMl, synced) { store.goalOn(day) }
     val total = entries.sumOf { it.effectiveMl }
-    val progress = total / p.goalMl.toFloat()
+    val progress = total / todayGoal.toFloat()
     fun reload() {
         val shown = entries.toMutableList()
         day = LocalDate.now()
@@ -205,18 +211,19 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
         rev++
     }
     fun change(on: LocalDate, old: Entry?, new: Entry?) =
-        store.change(on, old, new, if (on == LocalDate.now()) p.goalMl else store.goalOn(on)).also { reload() }
+        store.change(on, old, new, store.goalOn(on)).also { reload() }
 
     fun add(d: Drink, ml: Int, fromPicker: Boolean = false) {
         val on = LocalDate.now()
         val e = Entry(LocalTime.now().withNano(0), d, ml)
         val before = store.today()
         val wasDone = before.sumOf { it.effectiveMl }
+        val goal = store.goalOn(on)
         val added = change(on, null, e).first { it.id == e.id }
         store.last = d to ml
         slosh++; catAnim = CatAnim.Jump
         if (fromPicker) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        if (wasDone < p.goalMl && wasDone + e.effectiveMl >= p.goalMl) burst++
+        if (wasDone < goal && wasDone + e.effectiveMl >= goal) burst++
         val msg = "Added ${p.units.format(ml)} ${d.label.lowercase()}"
         toasts.show(msg, "Undo") { change(on, added, null) }
     }
@@ -224,73 +231,147 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
         change(on, e, null)
         toasts.show("Removed ${p.units.format(e.ml)} ${e.drink.label.lowercase()}", "Undo") { change(on, null, e) }
     }
+    fun dismissCatHint() {
+        if (showCatHint) {
+            store.sawCatHint = true
+            showCatHint = false
+        }
+    }
+    fun toggleBoost() {
+        val next = if (todayGoal > p.goalMl) p.goalMl else p.goalMl + 350
+        store.setDayGoal(day, next)
+        reload()
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val artHeight = (maxHeight * .34f).coerceIn(180.dp, 340.dp)
-        Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding()
-            .then(if (showHistory || settings) Modifier.clearAndSetSemantics {} else Modifier)) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                item { Header(now.hour, day, streak, entries.isNotEmpty(), p.dark, onToggleTheme, { settings = true }) { showHistory = true } }
-                item {
+        val wide = maxWidth >= 600.dp && maxWidth > maxHeight
+        val artHeight = if (wide) (maxHeight * .44f).coerceIn(150.dp, 280.dp) else (maxHeight * .34f).coerceIn(180.dp, 340.dp)
+        val hiddenModifier = if (showHistory || settings) Modifier.clearAndSetSemantics {} else Modifier
+        if (wide) {
+            Row(Modifier.fillMaxSize().statusBarsPadding().then(hiddenModifier)) {
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
+                    Header(now.hour, day, streak, entries.isNotEmpty(), p.dark, onToggleTheme, { settings = true }) { showHistory = true }
                     Box(Modifier.fillMaxWidth().height(artHeight), contentAlignment = Alignment.BottomCenter) {
                         VesselArt(p.buddy, progress, Modifier.padding(bottom = 8.dp).sizeIn(maxWidth = 220.dp, maxHeight = artHeight - 20.dp).semantics {
-                            contentDescription = "${p.buddy.title}, ${percentOf(total, p.goalMl)} percent full"
-                        }, slosh = slosh, layers = remember(entries, p.goalMl) { layersOf(entries, p.goalMl) })
-                        RoamingCat(catAnim, mood = moodOf(p, total, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
+                            contentDescription = "${p.buddy.title}, ${percentOf(total, todayGoal)} percent full"
+                        }, slosh = slosh, layers = remember(entries, todayGoal) { layersOf(entries, todayGoal) })
+                        RoamingCat(catAnim, mood = moodOf(p.copy(goalMl = todayGoal), total, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
+                            dismissCatHint()
                             catAnim = if (awake(p)) CatAnim.Jump else CatAnim.Wake; slosh++
                         }
                         Burst(burst, listOf(p.buddy.accent, p.buddy.liquid, Color(0xFFFFC44D), Color(0xFF7FD3F7), Color(0xFFE35D8F)), Modifier.fillMaxSize())
                     }
+                    if (showCatHint) {
+                        Text(
+                            "Double-tap ${p.buddy.cat} to play · hold to pet",
+                            Modifier.fillMaxWidth().clickable { dismissCatHint() }.padding(horizontal = 24.dp, vertical = 4.dp),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                        )
+                    }
+                    Stats(p, total, todayGoal)
+                    GoalBoostPill(p, todayGoal, ::toggleBoost)
                 }
-                item { Stats(p, total) }
-                item {
-                    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Today's sips", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                        TextButton({ showHistory = true }) {
-                            Text("History", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
+                        item {
+                            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Today's sips", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                                TextButton({ showHistory = true }) {
+                                    Text("History", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+                                }
+                            }
+                            if (entries.isEmpty()) Text("Nothing yet. Tap Add below to log your first sip.",
+                                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
+                        }
+                        items(entries.reversed(), key = { it.id }) { e ->
+                            SwipeDeleteCollapseRow(
+                                key = e.id,
+                                onDelete = { remove(day, e) },
+                                modifier = Modifier.animateItem(),
+                            ) { triggerDelete ->
+                                LogRow(e, p.units, onEdit = { editing = day to e }, onRemove = triggerDelete)
+                            }
+                        }
+                        if (entries.isNotEmpty()) item {
+                            Text("Tap to edit, swipe left to delete", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
                         }
                     }
-                    if (entries.isEmpty()) Text("Nothing yet. Tap Add below to log your first sip.",
-                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
-                }
-                items(entries.reversed(), key = { it.id }) { e ->
-                    SwipeDeleteCollapseRow(
-                        key = e.id,
-                        onDelete = { remove(day, e) },
-                        modifier = Modifier.animateItem(),
-                    ) { triggerDelete ->
-                        LogRow(e, p.units, onEdit = { editing = day to e }, onRemove = triggerDelete)
-                    }
-                }
-                if (entries.isNotEmpty()) item {
-                    Text("Tap to edit, swipe left to delete", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
-                }
-            }
-            ToastStack(toasts)
-            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(32.dp, 32.dp, 0.dp, 0.dp), shadowElevation = if (LocalDarkTheme.current) 0.dp else 12.dp) {
-                val stacked = this@BoxWithConstraints.maxWidth < 350.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.7f)
-                FlowRow(Modifier.navigationBarsPadding().padding(16.dp), maxItemsInEachRow = if (stacked) 1 else 2,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val (src, s) = rememberSquish()
-                    Surface({ sheet = true }, Modifier.weight(1f).heightIn(min = 60.dp).scale(s)
-                        .semantics { contentDescription = "${drink.label}, change drink and amount" },
-                        shape = RoundedCornerShape(30.dp), color = MaterialTheme.colorScheme.surfaceVariant, interactionSource = src) {
-                        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            Droplet(drink.color, Modifier.height(22.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(drink.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false))
-                            Text(" ▾", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
-                        }
-                    }
-                    ProgressMorphButton(
-                        text = "Add ${p.units.format(amount)}",
-                        doneText = "Added",
-                        modifier = Modifier.weight(1f),
-                        onDragStep = { dir -> amount = p.units.stepDrink(amount, dir) },
-                        onClick = { add(drink, amount) },
+                    ToastStack(toasts)
+                    HomeBottomBar(
+                        p = p,
+                        drink = drink,
+                        amount = amount,
+                        onOpenSheet = { sheet = true },
+                        onStepAmount = { dir -> amount = p.units.stepDrink(amount, dir) },
+                        onAdd = { add(drink, amount) },
+                        onQuickAdd = { preset -> add(preset.drink, preset.ml) },
                     )
                 }
+            }
+        } else {
+            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding().then(hiddenModifier)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item { Header(now.hour, day, streak, entries.isNotEmpty(), p.dark, onToggleTheme, { settings = true }) { showHistory = true } }
+                    item {
+                        Box(Modifier.fillMaxWidth().height(artHeight), contentAlignment = Alignment.BottomCenter) {
+                            VesselArt(p.buddy, progress, Modifier.padding(bottom = 8.dp).sizeIn(maxWidth = 220.dp, maxHeight = artHeight - 20.dp).semantics {
+                                contentDescription = "${p.buddy.title}, ${percentOf(total, todayGoal)} percent full"
+                            }, slosh = slosh, layers = remember(entries, todayGoal) { layersOf(entries, todayGoal) })
+                            RoamingCat(catAnim, mood = moodOf(p.copy(goalMl = todayGoal), total, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
+                                dismissCatHint()
+                                catAnim = if (awake(p)) CatAnim.Jump else CatAnim.Wake; slosh++
+                            }
+                            Burst(burst, listOf(p.buddy.accent, p.buddy.liquid, Color(0xFFFFC44D), Color(0xFF7FD3F7), Color(0xFFE35D8F)), Modifier.fillMaxSize())
+                        }
+                        if (showCatHint) {
+                            Text(
+                                "Double-tap ${p.buddy.cat} to play · hold to pet",
+                                Modifier.fillMaxWidth().clickable { dismissCatHint() }.padding(horizontal = 24.dp, vertical = 4.dp),
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                            )
+                        }
+                    }
+                    item {
+                        Stats(p, total, todayGoal)
+                        GoalBoostPill(p, todayGoal, ::toggleBoost)
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Today's sips", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                            TextButton({ showHistory = true }) {
+                                Text("History", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+                            }
+                        }
+                        if (entries.isEmpty()) Text("Nothing yet. Tap Add below to log your first sip.",
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
+                    }
+                    items(entries.reversed(), key = { it.id }) { e ->
+                        SwipeDeleteCollapseRow(
+                            key = e.id,
+                            onDelete = { remove(day, e) },
+                            modifier = Modifier.animateItem(),
+                        ) { triggerDelete ->
+                            LogRow(e, p.units, onEdit = { editing = day to e }, onRemove = triggerDelete)
+                        }
+                    }
+                    if (entries.isNotEmpty()) item {
+                        Text("Tap to edit, swipe left to delete", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
+                    }
+                }
+                ToastStack(toasts)
+                HomeBottomBar(
+                    p = p,
+                    drink = drink,
+                    amount = amount,
+                    onOpenSheet = { sheet = true },
+                    onStepAmount = { dir -> amount = p.units.stepDrink(amount, dir) },
+                    onAdd = { add(drink, amount) },
+                    onQuickAdd = { preset -> add(preset.drink, preset.ml) },
+                )
             }
         }
         androidx.compose.animation.AnimatedVisibility(showHistory,
@@ -303,7 +384,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
         }
     }
 
-    if (sheet) DrinkSheet(p.units, drink, amount, at = null, onDismiss = { sheet = false }, onDelete = null) { d, ml, _ -> drink = d; amount = ml; sheet = false; add(d, ml, fromPicker = true) }
+    if (sheet) DrinkSheet(p.units, drink, amount, at = null, presets = p.presets, onPresets = { onProfile(p.copy(presets = it)) }, onDismiss = { sheet = false }, onDelete = null) { d, ml, _ -> drink = d; amount = ml; sheet = false; add(d, ml, fromPicker = true) }
     editing?.let { (on, old) ->
         DrinkSheet(p.units, old.drink, old.ml, old.at, date = on, onDismiss = { editing = null }, onDelete = { editing = null; remove(on, old) }) { d, ml, at ->
             editing = null
@@ -459,12 +540,26 @@ private fun SyncCard() {
                     }
                 }
             } else Row(verticalAlignment = Alignment.CenterVertically) {
+                val syncState = Sync.state.value
+                val lastAt = Sync.lastSyncedAt.longValue
+                val okColor = if (LocalDarkTheme.current) Color(0xFF6CD49B) else Color(0xFF206541)
+                val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                val (statusText, statusColor) = when (syncState) {
+                    SyncState.Syncing -> "Syncing…" to mutedColor
+                    SyncState.Offline -> "Offline · will sync when connected" to mutedColor
+                    SyncState.Synced -> {
+                        val label = if (lastAt == 0L || System.currentTimeMillis() - lastAt < 60_000L) "Synced just now"
+                        else "Synced · ${Instant.ofEpochMilli(lastAt).atZone(ZoneId.systemDefault()).toLocalTime().format(clock)}"
+                        label to okColor
+                    }
+                    SyncState.Idle -> "Signed in" to okColor
+                }
                 Avatar(u)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(u.displayName ?: "Signed in", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     Text(u.email ?: "", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                    Text("Signed in", style = MaterialTheme.typography.labelMedium.copy(color = if (LocalDarkTheme.current) Color(0xFF6CD49B) else Color(0xFF206541)))
+                    Text(statusText, style = MaterialTheme.typography.labelMedium.copy(color = statusColor))
                 }
                 TextButton({
                     busy = true
@@ -531,6 +626,25 @@ private fun SettingsPage(p: Profile, store: Store, onProfile: (Profile) -> Unit,
         if (available != channelEnabled && p.reminders) Reminder.refresh(ctx)
         channelEnabled = available
         onPauseOrDispose {}
+    }
+    val scope = rememberCoroutineScope()
+    var importStatus by remember { mutableStateOf<String?>(null) }
+    var importError by remember { mutableStateOf(false) }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                importStatus = "Importing…"
+                importError = false
+                val result = withContext(Dispatchers.IO) { runCatching { importFromUri(ctx, uri, store) } }
+                result.onSuccess { count ->
+                    Sync.version.intValue++
+                    importStatus = if (count == 1) "Imported 1 drink" else "Imported $count drinks"
+                }.onFailure {
+                    importError = true
+                    importStatus = "Couldn’t import that file. Choose a QuenchKwest JSON export."
+                }
+            }
+        }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         allowed = ok; denied = !ok; channelEnabled = Reminder.enabled(ctx)
@@ -615,6 +729,20 @@ private fun SettingsPage(p: Profile, store: Store, onProfile: (Profile) -> Unit,
                 SyncCard()
                 SettingsDivider()
                 SettingsAction("Export my data", "Share your drink history as a JSON file.") { shareExport(ctx, store) }
+                SettingsDivider()
+                SettingsAction("Import backup", "Restore drinks from a QuenchKwest JSON file.") {
+                    importPicker.launch(arrayOf("application/json", "*/*"))
+                }
+                importStatus?.let { status ->
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = if (importError) MaterialTheme.colorScheme.error
+                            else if (LocalDarkTheme.current) Color(0xFF6CD49B) else Color(0xFF206541),
+                        ),
+                        modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
             }
             SettingsHeading("App updates")
             SettingsGroup { AppUpdates() }
@@ -717,21 +845,115 @@ private fun HealthCard(store: Store) {
             Switch(on, null, colors = SwitchDefaults.colors(uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant, uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant, uncheckedTrackColor = MaterialTheme.colorScheme.surface))
         }
     }
+    if (on && Health.behind.value) {
+        TextButton({ Health.retry(ctx) }) {
+            Text("Sync pending · Retry", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+        }
+    }
     if (denied) TextButton({
         ctx.startActivity(Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS").putExtra(Intent.EXTRA_PACKAGE_NAME, ctx.packageName))
     }) { Text("Permission needed. Allow it in Health Connect ›", style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.error)) }
 }
 
 @Composable
-private fun Stats(p: Profile, total: Int) {
-    val remaining = p.goalMl - total
+private fun HomeBottomBar(
+    p: Profile,
+    drink: Drink,
+    amount: Int,
+    onOpenSheet: () -> Unit,
+    onStepAmount: (Int) -> Unit,
+    onAdd: () -> Unit,
+    onQuickAdd: (Preset) -> Unit,
+) {
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(32.dp, 32.dp, 0.dp, 0.dp), shadowElevation = if (LocalDarkTheme.current) 0.dp else 12.dp) {
+        Column(Modifier.navigationBarsPadding()) {
+            if (p.presets.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    p.presets.forEach { preset ->
+                        val label = if (preset.name.isNotBlank()) "${preset.name} · ${p.units.format(preset.ml)}"
+                        else "${preset.drink.label} ${p.units.format(preset.ml)}"
+                        Surface(
+                            onClick = { onQuickAdd(preset) },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        ) {
+                            Row(Modifier.heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Droplet(preset.drink.color, Modifier.height(14.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stacked = maxWidth < 350.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.7f)
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (p.presets.isNotEmpty()) 10.dp else 16.dp, bottom = 16.dp),
+                    maxItemsInEachRow = if (stacked) 1 else 2,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val (src, s) = rememberSquish()
+                    Surface(onOpenSheet, Modifier.weight(1f).heightIn(min = 60.dp).scale(s)
+                        .semantics { contentDescription = "${drink.label}, change drink and amount" },
+                        shape = RoundedCornerShape(30.dp), color = MaterialTheme.colorScheme.surfaceVariant, interactionSource = src) {
+                        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Droplet(drink.color, Modifier.height(22.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(drink.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false))
+                            Text(" ▾", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
+                        }
+                    }
+                    ProgressMorphButton(
+                        text = "Add ${p.units.format(amount)}",
+                        doneText = "Added",
+                        modifier = Modifier.weight(1f),
+                        onDragStep = onStepAmount,
+                        onClick = onAdd,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoalBoostPill(p: Profile, todayGoal: Int, onToggle: () -> Unit) {
+    val boosted = todayGoal > p.goalMl
+    val label = if (boosted) "Active day (+${p.units.format(todayGoal - p.goalMl)}) · Reset"
+    else "+ ${p.units.format(350)} active day"
+    val primary = MaterialTheme.colorScheme.primary
+    Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
+        Surface(
+            onClick = onToggle,
+            shape = CircleShape,
+            color = if (boosted) lerp(MaterialTheme.colorScheme.surface, primary, if (LocalDarkTheme.current) .18f else .11f) else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, if (boosted) primary else MaterialTheme.colorScheme.outline),
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium.copy(color = if (boosted) primary else MaterialTheme.colorScheme.onSurfaceVariant),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Stats(p: Profile, total: Int, goal: Int = p.goalMl) {
+    val remaining = goal - total
     val left = if (p.units == Units.FlOz && remaining < Units.FlOz.toMl(1)) "less than 1 fl oz to go" else "${p.units.format(remaining)} to go"
-    val status = if (remaining <= 0) "Goal reached! ${p.buddy.cat} is purring." else "${p.units.amount(total)} of ${p.units.format(p.goalMl)} · $left"
+    val status = if (remaining <= 0) "Goal reached! ${p.buddy.cat} is purring." else "${p.units.amount(total)} of ${p.units.format(goal)} · $left"
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         NumberOdometer(
-            "${percentOf(total, p.goalMl)}%",
+            "${percentOf(total, goal)}%",
             style = MaterialTheme.typography.displayLarge.copy(color = MaterialTheme.colorScheme.primary),
-            modifier = Modifier.clearAndSetSemantics { contentDescription = "${p.units.format(total)} of ${p.units.format(p.goalMl)}" },
+            modifier = Modifier.clearAndSetSemantics { contentDescription = "${p.units.format(total)} of ${p.units.format(goal)}" },
         )
         AnimatedContent(status, transitionSpec = { (fadeIn() + slideInVertically { it }) togetherWith (fadeOut() + slideOutVertically { -it }) }, label = "mood") {
             Text(it, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
@@ -762,7 +984,18 @@ private fun LogRow(e: Entry, units: Units, onEdit: () -> Unit, onRemove: () -> U
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, date: LocalDate? = null, onDismiss: () -> Unit, onDelete: (() -> Unit)?, onSave: (Drink, Int, LocalTime?) -> Unit) {
+fun DrinkSheet(
+    units: Units,
+    current: Drink,
+    amount: Int,
+    at: LocalTime?,
+    date: LocalDate? = null,
+    presets: List<Preset> = emptyList(),
+    onPresets: ((List<Preset>) -> Unit)? = null,
+    onDismiss: () -> Unit,
+    onDelete: (() -> Unit)?,
+    onSave: (Drink, Int, LocalTime?) -> Unit,
+) {
     var d by rememberSaveable { mutableStateOf(current) }
     var ml by rememberSaveable { mutableIntStateOf(amount) }
     var time by rememberSaveable { mutableStateOf(at) }
@@ -847,6 +1080,73 @@ fun DrinkSheet(units: Units, current: Drink, amount: Int, at: LocalTime?, date: 
                         contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
                         Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                             Text(units.format(preset), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+            if (onDelete == null && at == null && onPresets != null) {
+                var favs by remember(presets) { mutableStateOf(presets) }
+                val pinned = favs.any { it.drink == d && it.ml == ml }
+                val canPin = pinned || favs.size < 4
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    TextButton(
+                        onClick = {
+                            val next = if (pinned) favs.filterNot { it.drink == d && it.ml == ml }
+                            else (favs + Preset(d, ml)).take(4)
+                            favs = next
+                            onPresets(next)
+                        },
+                        enabled = canPin,
+                    ) {
+                        Text(
+                            when {
+                                pinned -> "Pinned"
+                                canPin -> "Pin as favorite"
+                                else -> "4 favorites max"
+                            },
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                color = if (pinned) MaterialTheme.colorScheme.primary
+                                else if (canPin) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            ),
+                        )
+                    }
+                }
+                if (favs.isNotEmpty()) {
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        favs.forEach { fav ->
+                            val label = if (fav.name.isNotBlank()) "${fav.name} · ${units.format(fav.ml)}"
+                            else "${fav.drink.label} ${units.format(fav.ml)}"
+                            Surface(
+                                onClick = { d = fav.drink; pour(fav.ml.toFloat()) },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            ) {
+                                Row(Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Droplet(fav.drink.color, Modifier.height(14.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(label, style = MaterialTheme.typography.labelMedium)
+                                    Box(
+                                        Modifier.padding(start = 4.dp).clip(CircleShape)
+                                            .clickable {
+                                                val next = favs.filterNot { it == fav }
+                                                favs = next
+                                                onPresets(next)
+                                            }
+                                            .semantics { contentDescription = "Remove $label" }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("×", style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
+                                    }
+                                }
+                            }
                         }
                     }
                 }

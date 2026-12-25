@@ -47,8 +47,18 @@ private const val IMAGES = "1"
 private const val PATIENCE_MS = 4_000L
 private const val FRESH_MS = 15 * 60_000L
 private const val RETRY_MS = 60_000L
-private val colors = ColorScheme(primary = 0xFF8CC8FF.toInt().argb, onPrimary = 0xFF00325A.toInt().argb,
-    surfaceContainerHigh = 0xFF2B3A49.toInt().argb, onSurface = 0xFFF1F5FA.toInt().argb)
+private fun tileColors(buddy: Buddy): ColorScheme {
+    val (primary, onPrimary) = when (buddy) {
+        Buddy.Water -> 0xFF8CC8FF.toInt() to 0xFF00325A.toInt()
+        Buddy.Milk -> 0xFFA6C4F5.toInt() to 0xFF0F2C59.toInt()
+        Buddy.Coffee -> 0xFFF0AD77.toInt() to 0xFF4A2200.toInt()
+        Buddy.Cola -> 0xFFFF8C73.toInt() to 0xFF541206.toInt()
+    }
+    return ColorScheme(
+        primary = primary.argb, onPrimary = onPrimary.argb,
+        surfaceContainerHigh = 0xFF2B3A49.toInt().argb, onSurface = 0xFFF1F5FA.toInt().argb,
+    )
+}
 
 private data class Fresh(val drink: WatchDrink, val until: Long)
 
@@ -67,7 +77,7 @@ class WatchTile : TileService() {
                         .onFailure { Log.w("QuenchKwest", "Tile couldn't read today", it) }
                     val day = loaded.getOrNull()?.day
                     fun layout(undo: WatchDrink?) = LayoutElementBuilders.Layout.fromLayoutElement(
-                        materialScope(this@WatchTile, request.deviceConfiguration, allowDynamicTheme = false, defaultColorScheme = colors) {
+                        materialScope(this@WatchTile, request.deviceConfiguration, allowDynamicTheme = false, defaultColorScheme = tileColors(day?.buddy ?: Buddy.Water)) {
                             if (loaded.isFailure) unreachable() else if (day == null) setUp() else today(day, undo)
                         })
                     val timeline = Timeline.Builder()

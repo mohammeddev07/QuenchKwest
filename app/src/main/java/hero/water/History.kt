@@ -45,16 +45,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,8 +66,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -83,7 +81,6 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import androidx.compose.ui.platform.LocalConfiguration
-import kotlinx.coroutines.launch
 
 fun fillColor(b: Buddy) = if (b == Buddy.Milk) b.accent else b.liquid
 
@@ -101,8 +98,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
     var showInsights by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
     var adding by rememberSaveable { mutableStateOf<LocalDate?>(null) }
-    val snack = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    val toasts = rememberToastStackState()
 
     fun change(d: LocalDate, old: Entry?, new: Entry?, goal: Int = store.goalOn(d)): List<Entry> {
         val capped = if (new != null && d == LocalDate.now()) new.copy(at = minOf(new.at, LocalTime.now().withNano(0))) else new
@@ -113,10 +109,8 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
     fun delete(d: LocalDate, e: Entry) {
         val goal = store.goalOn(d)
         change(d, e, null)
-        scope.launch {
-            snack.currentSnackbarData?.dismiss()
-            if (snack.showSnackbar("Removed ${p.units.format(e.ml)} ${e.drink.label.lowercase()}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                change(d, null, e, goal)
+        toasts.show("Removed ${p.units.format(e.ml)} ${e.drink.label.lowercase()}", "Undo") {
+            change(d, null, e, goal)
         }
     }
 
@@ -155,17 +149,17 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
                     }
                     Spacer(Modifier.height(16.dp))
                     AnimatedContent(selected, transitionSpec = { (fadeIn(tween(220)) + slideInVertically { it / 6 }) togetherWith fadeOut(tween(120)) }, label = "day") { d ->
-                        DayDetail(p, d, history[d], remember(d, history, rev) { store.day(d) }, onAdd = { adding = d }) { editing = d to it }
+                        DayDetail(p, d, history[d], remember(d, history, rev) { store.day(d) }, onAdd = { adding = d }, onDelete = { delete(d, it) }) { editing = d to it }
                     }
                 }
-                LogFeedback(snack)
+                ToastStack(toasts)
             }
         }
     }
     AnimatedVisibility(showInsights, enter = slideInHorizontally(tween(380)) { it }, exit = slideOutHorizontally(tween(320)) { it }) {
         val logs = remember(history, rev) { store.logs() }
-        InsightsPage(p, remember(logs, today) { insightsOf(logs, today) },
-            remember(logs, streak, today) { catDiary(logs, store::goalOn, streak.frozen, today) }) { showInsights = false }
+        val insights = remember(logs, today) { insightsOf(logs, today) }
+        InsightsPage(p, insights, logs, store::goalOn, streak, today) { showInsights = false }
     }
 
     adding?.let { d ->
@@ -175,12 +169,8 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
             adding = null
             val entry = Entry(at ?: now, k, amount)
             val added = change(d, null, entry).first { it.id == entry.id }
-            scope.launch {
-                snack.currentSnackbarData?.dismiss()
-                val message = "Added ${p.units.format(amount)} ${k.label.lowercase()} on ${d.format(DateTimeFormatter.ofPattern("MMM d"))}"
-                if (snack.showSnackbar(message, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                    change(d, added, null)
-            }
+            val message = "Added ${p.units.format(amount)} ${k.label.lowercase()} on ${d.format(DateTimeFormatter.ofPattern("MMM d"))}"
+            toasts.show(message, "Undo") { change(d, added, null) }
         }
     }
     editing?.let { (d, old) ->
@@ -418,7 +408,7 @@ private fun Stat(value: String, label: String, modifier: Modifier) =
     }
 
 @Composable
-private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<Entry>, onAdd: () -> Unit, onEdit: (Entry) -> Unit) {
+private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<Entry>, onAdd: () -> Unit, onDelete: (Entry) -> Unit, onEdit: (Entry) -> Unit) {
     Card {
         Text(d.format(DateTimeFormatter.ofPattern("EEEE, MMMM d")), style = MaterialTheme.typography.titleLarge)
         val goal = stat?.goal ?: p.goalMl
@@ -433,16 +423,26 @@ private fun DayDetail(p: Profile, d: LocalDate, stat: DayStat?, entries: List<En
         Spacer(Modifier.height(6.dp))
         if (entries.isEmpty()) Text("No drinks logged this day.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
         entries.reversed().forEach { e ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Edit") { onEdit(e) }.padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(34.dp).clip(CircleShape).background(e.drink.color.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
-                    Droplet(e.drink.color, Modifier.height(16.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("${e.drink.label} · ${p.units.format(e.ml)}", style = MaterialTheme.typography.titleMedium)
-                    Text(e.at.format(timeFmt) + if (e.drink.hydration < 1f) " · counts ${p.units.format(e.effectiveMl)}" else "",
-                        style = MaterialTheme.typography.bodyMedium)
+            SwipeDeleteCollapseRow(
+                key = e.id,
+                onDelete = { onDelete(e) },
+            ) { triggerDelete ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .clickable(onClickLabel = "Edit") { onEdit(e) }
+                        .semantics { customActions = listOf(CustomAccessibilityAction("Delete") { triggerDelete(); true }) }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(e.drink.color.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
+                        Droplet(e.drink.color, Modifier.height(16.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("${e.drink.label} · ${p.units.format(e.ml)}", style = MaterialTheme.typography.titleMedium)
+                        Text(e.at.format(timeFmt) + if (e.drink.hydration < 1f) " · counts ${p.units.format(e.effectiveMl)}" else "",
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
         }
