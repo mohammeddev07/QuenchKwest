@@ -52,7 +52,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.random.Random
@@ -92,9 +91,8 @@ private fun Modifier.affection(progress: Animatable<Float, androidx.compose.anim
 
 @Composable
 fun RoamingCat(override: CatAnim?, mood: CatMood, replayKey: Any?, onDone: () -> Unit, modifier: Modifier = Modifier, onTap: () -> Unit) {
-    val ctx = LocalContext.current
     val sleepy = mood == CatMood.Asleep
-    val calm = remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+    val calm = LocalReducedMotion.current
     val x = remember { Animatable(1f) }
     var anim by remember { mutableStateOf(CatAnim.Idle) }
     var facingLeft by remember { mutableStateOf(true) }
@@ -252,14 +250,33 @@ fun VesselArt(
     layers: List<Pair<Drink, Float>>? = null,
     stiffness: Float = Spring.StiffnessVeryLow,
 ) {
-    val level by animateFloatAsState(fill.coerceIn(0f, 1f), spring(dampingRatio = .62f, stiffness = stiffness), label = "level")
-    val color by animateColorAsState(liquid, tween(600), label = "liquid")
+    val reducedMotion = LocalReducedMotion.current
+    val animLevel by animateFloatAsState(fill.coerceIn(0f, 1f), spring(dampingRatio = .62f, stiffness = stiffness), label = "level")
+    val level = if (reducedMotion) fill.coerceIn(0f, 1f) else animLevel
+    val animColor by animateColorAsState(liquid, tween(600), label = "liquid")
+    val color = if (reducedMotion) liquid else animColor
     val wobble = remember { Animatable(0f) }
-    LaunchedEffect(slosh) { if (slosh != 0) { wobble.snapTo(1f); wobble.animateTo(0f, tween(1800)) } }
-    val t = rememberInfiniteTransition(label = "vessel")
-    val phase by t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "phase")
-    val rise by t.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "rise")
-    val steam by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "steam")
+    LaunchedEffect(slosh, reducedMotion) {
+        if (reducedMotion) {
+            wobble.snapTo(0f)
+        } else if (slosh != 0) {
+            wobble.snapTo(1f)
+            wobble.animateTo(0f, tween(1800))
+        }
+    }
+    val phase: Float
+    val rise: Float
+    val steam: Float
+    if (reducedMotion) {
+        phase = 0f
+        rise = 0f
+        steam = 0.5f
+    } else {
+        val t = rememberInfiniteTransition(label = "vessel")
+        phase = t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "phase").value
+        rise = t.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "rise").value
+        steam = t.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "steam").value
+    }
     val shape = shapeOf(buddy.vessel)
 
     Canvas(modifier.aspectRatio(shape.aspect)) {
@@ -279,7 +296,7 @@ fun VesselArt(
         val top = shape.liquidTop * s.height
         val bottom = shape.liquidBottom * s.height
         val surface = bottom - level * (bottom - top)
-        val amp = s.height * (.008f + .03f * wobble.value) * if (level > .001f) 1f else 0f
+        val amp = if (reducedMotion) 0f else s.height * (.008f + .03f * wobble.value) * if (level > .001f) 1f else 0f
         clipPath(body) {
             if (level > .001f) {
                 val segs: List<Pair<Drink?, Float>> = layers?.takeIf { it.isNotEmpty() } ?: listOf(null to 1f)
@@ -296,7 +313,8 @@ fun VesselArt(
                     val d = segs[i].first
                     val y = ys[i]
                     val below = if (i == 0) bottom else ys[i - 1]
-                    drawPath(wave(s, y, if (i == segs.lastIndex) amp else amp * .35f + s.height * .002f, phase + i * .9f, bottom), colorOf(d))
+                    val layerAmp = if (reducedMotion) 0f else if (i == segs.lastIndex) amp else amp * .35f + s.height * .002f
+                    drawPath(wave(s, y, layerAmp, phase + i * .9f, bottom), colorOf(d))
                     val fizzy = d == Drink.Soda || d == Drink.Sparkling || (d == null && buddy != Buddy.Coffee && buddy != Buddy.Milk)
                     if (fizzy) bubbles(s, y, below, rise, if (d == Drink.Soda || buddy == Buddy.Cola && d == null) 16 else 6)
                 }
@@ -378,6 +396,7 @@ private fun DrawScope.steam(s: Size, t: Float, stroke: Float) {
 
 @Composable
 fun Burst(key: Int, colors: List<Color>, modifier: Modifier = Modifier) {
+    if (LocalReducedMotion.current) return
     val p = remember { Animatable(1f) }
     LaunchedEffect(key) { if (key != 0) { p.snapTo(0f); p.animateTo(1f, tween(1300, easing = LinearEasing)) } }
     Canvas(modifier) {

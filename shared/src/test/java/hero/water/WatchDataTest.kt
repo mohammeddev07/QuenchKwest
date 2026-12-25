@@ -117,4 +117,16 @@ class WatchDataTest {
         assertEquals(listOf(25, 250, 500), sizes(25))
         assertEquals(listOf(150, 250, 1000), sizes(1000))
     }
+
+    @Test fun hiddenDrinksSyncAndDefaultWhenAbsent() {
+        val withHidden = state.copy(hiddenDrinks = setOf(Drink.Soda, Drink.Coffee, Drink.Water))
+        val decoded = decodeState(encodeState(withHidden))
+        assertEquals(setOf(Drink.Coffee, Drink.Soda), decoded?.hiddenDrinks)
+
+        val legacyJson = org.json.JSONObject(encodeState(withHidden)).apply { remove("hidden") }.toString()
+        assertEquals(emptySet<Drink>(), decodeState(legacyJson)?.hiddenDrinks)
+
+        val day = watchDay(state.copy(hiddenDrinks = setOf(Drink.Juice, Drink.Sports)), emptyList(), emptyList(), noon)
+        assertEquals(setOf(Drink.Juice, Drink.Sports), day.hiddenDrinks)
+    }
 }

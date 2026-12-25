@@ -1,6 +1,5 @@
 package hero.water
 
-import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -28,7 +27,6 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -82,10 +80,7 @@ fun InkRevealHost(
     onToggle: (Boolean) -> Unit,
     content: @Composable (toggleTheme: (Offset) -> Unit) -> Unit,
 ) {
-    val ctx = LocalContext.current
-    val calm = remember {
-        Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }
+    val calm by rememberUpdatedState(LocalReducedMotion.current)
     val scope = rememberCoroutineScope()
     val captureLayer = rememberGraphicsLayer()
     val inkPath = remember { Path() }

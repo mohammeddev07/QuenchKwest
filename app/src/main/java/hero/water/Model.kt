@@ -49,6 +49,8 @@ class Store(context: Context) {
             units = units,
             lb = p.getBoolean("lb", units == Units.FlOz),
             dark = p.getBoolean("dark", false),
+            hiddenDrinks = decodeHiddenDrinks(p.getString("hidden_drinks", "") ?: ""),
+            hydrationOverrides = decodeHydrationOverrides(p.getString("hydration_overrides", "") ?: ""),
         )
     }
 
@@ -61,6 +63,8 @@ class Store(context: Context) {
         .putString("activity", pr.activity.name).putString("climate", pr.climate.name)
         .putInt("wake", pr.wake.toSecondOfDay()).putInt("sleep", pr.sleep.toSecondOfDay())
         .putInt("goal", pr.goalMl).putBoolean("reminders", pr.reminders).putString("units", pr.units.name).putBoolean("lb", pr.lb).putBoolean("dark", pr.dark)
+        .putString("hidden_drinks", encodeHiddenDrinks(pr.hiddenDrinks))
+        .putString("hydration_overrides", encodeHydrationOverrides(pr.hydrationOverrides))
         .apply()
         showEverywhere()
         if (prior.reminders != pr.reminders || prior.wake != pr.wake || prior.sleep != pr.sleep ||
@@ -144,7 +148,10 @@ class Store(context: Context) {
 
     fun goalOn(d: LocalDate) = p.getInt("goal_$d", p.getInt("goal", 2200))
 
-    fun history(): Map<LocalDate, DayStat> = logs().mapValues { (d, es) -> DayStat(es.sumOf { it.effectiveMl }, goalOn(d)) }
+    fun history(): Map<LocalDate, DayStat> {
+        val pr = profile()
+        return logs().mapValues { (d, es) -> DayStat(es.sumOf { pr.effectiveMl(it) }, goalOn(d)) }
+    }
 
     private fun migrate() {
         val d = p.getString("day", null) ?: return

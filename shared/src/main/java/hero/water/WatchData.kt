@@ -14,6 +14,7 @@ const val WATCH_UNDOS = "/watch/undo/"
 data class PhoneState(
     val ready: Boolean, val date: LocalDate, val log: String, val goalMl: Int, val wake: LocalTime, val sleep: LocalTime,
     val units: Units, val streak: Int, val drink: Drink, val ml: Int, val handled: Set<String>, val undone: Set<String>,
+    val hiddenDrinks: Set<Drink> = emptySet(),
 )
 
 data class WatchDrink(val id: String, val date: LocalDate, val entry: Entry)
@@ -22,7 +23,7 @@ data class Inbox(val add: List<WatchDrink>, val remove: List<WatchDrink>, val ha
 
 data class WatchDay(
     val ml: Int, val goalMl: Int, val percent: Int, val mood: CatMood, val streak: Int, val waiting: Int,
-    val water: Int, val units: Units,
+    val water: Int, val units: Units, val hiddenDrinks: Set<Drink> = emptySet(),
 ) {
     val sizes: List<Int> get() {
         val nearest = units.guide.minBy { abs(it - water) }
@@ -36,6 +37,7 @@ fun encodeState(s: PhoneState): String = JSONObject()
     .put("ready", s.ready).put("date", s.date.toString()).put("log", s.log).put("goal", s.goalMl)
     .put("wake", s.wake.toSecondOfDay()).put("sleep", s.sleep.toSecondOfDay()).put("units", s.units.name)
     .put("streak", s.streak).put("drink", s.drink.name).put("ml", s.ml)
+    .put("hidden", encodeHiddenDrinks(s.hiddenDrinks))
     .put("handled", JSONArray(s.handled.sorted())).put("undone", JSONArray(s.undone.sorted())).toString()
 
 fun decodeState(text: String): PhoneState? = runCatching {
@@ -46,6 +48,7 @@ fun decodeState(text: String): PhoneState? = runCatching {
         wake = LocalTime.ofSecondOfDay(o.getLong("wake")), sleep = LocalTime.ofSecondOfDay(o.getLong("sleep")),
         units = Units.valueOf(o.getString("units")), streak = o.getInt("streak"), drink = Drink.valueOf(o.getString("drink")),
         ml = o.getInt("ml"), handled = ids("handled"), undone = ids("undone"),
+        hiddenDrinks = decodeHiddenDrinks(o.optString("hidden")),
     )
 }.getOrNull()
 
@@ -88,6 +91,6 @@ fun watchDay(state: PhoneState, drinks: List<WatchDrink>, undos: List<WatchDrink
     return WatchDay(
         ml = total, goalMl = state.goalMl, percent = percentOf(total, state.goalMl), mood = moodOf(profile, total, now.toLocalTime()),
         streak = streak, waiting = waiting.size + leaving.size,
-        water = water, units = state.units,
+        water = water, units = state.units, hiddenDrinks = state.hiddenDrinks,
     )
 }

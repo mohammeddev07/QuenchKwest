@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">QuenchKwest</string>
+    <string name="home_todays_sips">Sorbos de hoy</string>
+    <string name="home_history">Historial</string>
+    <string name="home_empty_hint">Nada todavía. Toca Añadir abajo para registrar tu primer sorbo.</string>
+    <string name="home_row_hint">Toca para editar, desliza a la izquierda para eliminar</string>
+    <string name="home_added">Añadido</string>
+    <string name="home_undo">Deshacer</string>
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_your_buddy">Tu compañero</string>
+    <string name="settings_preferences">Preferencias</string>
+    <string name="settings_dark_mode">Modo oscuro</string>
+    <string name="settings_volume">Volumen</string>
+    <string name="settings_weight">Peso</string>
+    <string name="settings_customize_drinks">Personalizar bebidas</string>
+    <string name="settings_customize_drinks_detail">Oculta las bebidas que no usas y ajusta los factores de hidratación.</string>
+    <string name="settings_schedule_reminders">Horario y recordatorios</string>
+    <string name="settings_account_data">Cuenta y datos</string>
+    <string name="settings_export_json">Exportar JSON</string>
+    <string name="settings_export_json_detail">Comparte tu historial de bebidas como archivo JSON.</string>
+    <string name="settings_export_csv">Exportar CSV</string>
+    <string name="settings_export_csv_detail">Comparte tu historial de bebidas para hojas de cálculo.</string>
+    <string name="settings_app_updates">Actualizaciones de la app</string>
+    <string name="drinks_customize_title">Personalizar bebidas</string>
+    <string name="drinks_customize_note">El agua siempre se muestra. Ajusta cuánto cuenta cada bebida para tu objetivo.</string>
+    <string name="drinks_reset_defaults">Restablecer valores predeterminados</string>
+    <string name="history_title">Historial</string>
+    <string name="history_insights">Estadísticas</string>
+    <string name="share_weekly_card">Compartir tarjeta semanal</string>
+    <string name="onboarding_restore_button">¿Ya usas QuenchKwest? Inicia sesión</string>
+    <string name="onboarding_restoring">Iniciando sesión…</string>
+    <string name="onboarding_no_backup">Sesión iniciada, pero no se encontró copia en la nube. Configuremos tu perfil.</string>
+    <string name="onboarding_signin_error">No se pudo iniciar sesión. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="onboarding_no_account">No hay ninguna cuenta de Google en este teléfono. Añade una en Ajustes del sistema → Cuentas.</string>
+    <string name="back">Atrás</string>
+</resources>

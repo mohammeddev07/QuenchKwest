@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">QuenchKwest</string>
+    <string name="home_todays_sips">Today’s sips</string>
+    <string name="home_history">History</string>
+    <string name="home_empty_hint">Nothing yet. Tap Add below to log your first sip.</string>
+    <string name="home_row_hint">Tap to edit, swipe left to delete</string>
+    <string name="home_added">Added</string>
+    <string name="home_undo">Undo</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_your_buddy">Your buddy</string>
+    <string name="settings_preferences">Preferences</string>
+    <string name="settings_dark_mode">Dark mode</string>
+    <string name="settings_volume">Volume</string>
+    <string name="settings_weight">Weight</string>
+    <string name="settings_customize_drinks">Customize drinks</string>
+    <string name="settings_customize_drinks_detail">Hide unused drinks and adjust hydration factors.</string>
+    <string name="settings_schedule_reminders">Schedule &amp; reminders</string>
+    <string name="settings_account_data">Account &amp; data</string>
+    <string name="settings_export_json">Export JSON</string>
+    <string name="settings_export_json_detail">Share your drink history as a JSON file.</string>
+    <string name="settings_export_csv">Export CSV</string>
+    <string name="settings_export_csv_detail">Share your drink history for spreadsheets.</string>
+    <string name="settings_app_updates">App updates</string>
+    <string name="drinks_customize_title">Customize drinks</string>
+    <string name="drinks_customize_note">Water is always shown. Adjust how much each drink counts toward your goal.</string>
+    <string name="drinks_reset_defaults">Reset defaults</string>
+    <string name="history_title">History</string>
+    <string name="history_insights">Insights</string>
+    <string name="share_weekly_card">Share weekly card</string>
+    <string name="onboarding_restore_button">Already use QuenchKwest? Sign in</string>
+    <string name="onboarding_restoring">Signing in…</string>
+    <string name="onboarding_no_backup">Signed in, but no cloud backup was found. Let’s set up your profile.</string>
+    <string name="onboarding_signin_error">Couldn’t sign in. Check your connection and try again.</string>
+    <string name="onboarding_no_account">No Google account on this phone. Add one in system Settings → Accounts.</string>
+    <string name="back">Back</string>
+</resources>

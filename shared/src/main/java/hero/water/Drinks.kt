@@ -78,6 +78,24 @@ enum class Units(val label: String) {
         (if (this == Ml) goalMl + 50 * dir else toMl((goalMl / ML_PER_FLOZ).roundToInt() + 2 * dir)).coerceIn(1000, 6000)
 }
 
+fun encodeHiddenDrinks(hidden: Set<Drink>) =
+    hidden.filter { it != Drink.Water }.sortedBy { it.ordinal }.joinToString(",") { it.name }
+
+fun decodeHiddenDrinks(s: String): Set<Drink> =
+    s.split(",").mapNotNull { name -> Drink.entries.firstOrNull { it.name == name && it != Drink.Water } }.toSet()
+
+fun encodeHydrationOverrides(overrides: Map<Drink, Float>) =
+    overrides.entries.sortedBy { it.key.ordinal }.joinToString(",") { "${it.key.name}:${(it.value * 100f).roundToInt()}" }
+
+fun decodeHydrationOverrides(s: String): Map<Drink, Float> =
+    s.split(",").mapNotNull { part ->
+        val p = part.split(":")
+        if (p.size != 2) return@mapNotNull null
+        val drink = Drink.entries.firstOrNull { it.name == p[0] } ?: return@mapNotNull null
+        val pct = p[1].toIntOrNull()?.coerceIn(50, 100) ?: return@mapNotNull null
+        drink to (pct / 100f)
+    }.toMap()
+
 data class Profile(
     val buddy: Buddy = Buddy.Water,
     val gender: Gender = Gender.Female,
@@ -91,7 +109,13 @@ data class Profile(
     val units: Units = Units.Ml,
     val lb: Boolean = false,
     val dark: Boolean = false,
+    val hiddenDrinks: Set<Drink> = emptySet(),
+    val hydrationOverrides: Map<Drink, Float> = emptyMap(),
 ) : java.io.Serializable
+
+fun Profile.hydrationOf(drink: Drink): Float = hydrationOverrides[drink] ?: drink.hydration
+fun Profile.effectiveMl(entry: Entry): Int = (entry.ml * hydrationOf(entry.drink)).roundToInt()
+fun Profile.visibleDrinks(): List<Drink> = Drink.entries.filter { it == Drink.Water || it !in hiddenDrinks }
 
 val Profile.weightUnit get() = if (lb) Units.FlOz else Units.Ml
 

@@ -280,4 +280,65 @@ class ModelTest {
         stack.dismiss(id2)
         assertEquals(listOf(id1), stack.items.map { it.id })
     }
+
+    @Test fun hiddenDrinksEncodingNeverHidesWater() {
+        val encoded = encodeHiddenDrinks(setOf(Drink.Water, Drink.Soda, Drink.Coffee))
+        assertEquals("Coffee,Soda", encoded)
+        assertEquals(setOf(Drink.Coffee, Drink.Soda), decodeHiddenDrinks(encoded))
+        assertEquals(setOf(Drink.Coffee, Drink.Soda), decodeHiddenDrinks("Water,Coffee,Nope,Soda"))
+        assertEquals(emptySet<Drink>(), decodeHiddenDrinks(""))
+        assertEquals(emptySet<Drink>(), decodeHiddenDrinks("Water"))
+    }
+
+    @Test fun hydrationOverridesRoundTripAndClamp() {
+        val overrides = mapOf(Drink.Soda to 0.75f, Drink.Coffee to 0.6f)
+        val encoded = encodeHydrationOverrides(overrides)
+        assertEquals("Coffee:60,Soda:75", encoded)
+        assertEquals(overrides, decodeHydrationOverrides(encoded))
+
+        val clamped = decodeHydrationOverrides("Coffee:10,Tea:150,Water:100,Nope:80,Milk:abc,Broken")
+        assertEquals(mapOf(Drink.Coffee to 0.5f, Drink.Tea to 1.0f, Drink.Water to 1.0f), clamped)
+        assertEquals(emptyMap<Drink, Float>(), decodeHydrationOverrides(""))
+    }
+
+    @Test fun profileDrinkCustomizationHelpers() {
+        val p = Profile(
+            hiddenDrinks = setOf(Drink.Water, Drink.Coffee, Drink.Soda),
+            hydrationOverrides = mapOf(Drink.Coffee to 0.6f, Drink.Tea to 0.95f),
+        )
+        val visible = p.visibleDrinks()
+        assertTrue(Drink.Water in visible)
+        assertFalse(Drink.Coffee in visible)
+        assertFalse(Drink.Soda in visible)
+        assertEquals(Drink.entries.size - 2, visible.size)
+
+        assertEquals(0.6f, p.hydrationOf(Drink.Coffee), 1e-4f)
+        assertEquals(0.95f, p.hydrationOf(Drink.Tea), 1e-4f)
+        assertEquals(Drink.Milk.hydration, p.hydrationOf(Drink.Milk), 1e-4f)
+
+        assertEquals(150, p.effectiveMl(Entry(LocalTime.NOON, Drink.Coffee, 250)))
+        assertEquals(190, p.effectiveMl(Entry(LocalTime.NOON, Drink.Tea, 200)))
+        assertEquals(500, p.effectiveMl(Entry(LocalTime.NOON, Drink.Water, 500)))
+    }
+
+    @Test fun exportCsvFormatsChronologicallyWithCustomHydration() {
+        val t = LocalDate.of(2026, 12, 7)
+        val p = Profile(goalMl = 2200, hydrationOverrides = mapOf(Drink.Coffee to 0.65f))
+        val logs = mapOf(
+            t to listOf(
+                Entry(LocalTime.of(14, 30), Drink.Coffee, 200),
+                Entry(LocalTime.of(8, 5), Drink.Water, 500),
+            ),
+            t.minusDays(1) to listOf(
+                Entry(LocalTime.of(9, 0), Drink.Tea, 300),
+            ),
+        )
+        val csv = exportCsv(p, logs, { d -> if (d == t) 2200 else 2000 })
+        val lines = csv.lines()
+        assertEquals(4, lines.size)
+        assertEquals("date,weekday,time,drink,ml,hydration_factor,effective_ml,daily_goal_ml", lines[0])
+        assertEquals("2026-12-06,Sunday,09:00,Tea,300,0.90,270,2000", lines[1])
+        assertEquals("2026-12-07,Monday,08:05,Water,500,1.00,500,2200", lines[2])
+        assertEquals("2026-12-07,Monday,14:30,Coffee,200,0.65,130,2200", lines[3])
+    }
 }

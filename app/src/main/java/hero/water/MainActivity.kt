@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.style.TextAlign
@@ -76,18 +77,24 @@ class MainActivity : ComponentActivity() {
                 profile = p
             }
             val dark = profile?.dark ?: false
+            val reducedMotion = remember {
+                android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            }
             LaunchedEffect(dark) {
                 val style = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                 enableEdgeToEdge(style, style)
             }
-            InkRevealHost(dark, onToggle = { nextDark -> profile?.let { update(it.copy(dark = nextDark)) } }) { toggleTheme ->
-                HeroTheme(profile?.buddy ?: Buddy.Water, dark) {
-                    Surface(color = MaterialTheme.colorScheme.background) {
-                        AnimatedContent(profile, transitionSpec = {
-                            (fadeIn(tween(500, 200)) + scaleIn(tween(500, 200), .94f)) togetherWith fadeOut(tween(250))
-                        }, contentKey = { it == null }, label = "root") { p ->
-                            if (p == null) Onboarding(::update) else Home(p, store, ::update, toggleTheme)
+            CompositionLocalProvider(LocalReducedMotion provides reducedMotion) {
+                InkRevealHost(dark, onToggle = { nextDark -> profile?.let { update(it.copy(dark = nextDark)) } }) { toggleTheme ->
+                    HeroTheme(profile?.buddy ?: Buddy.Water, dark) {
+                        Surface(color = MaterialTheme.colorScheme.background) {
+                            AnimatedContent(profile, transitionSpec = {
+                                (fadeIn(tween(500, 200)) + scaleIn(tween(500, 200), .94f)) togetherWith fadeOut(tween(250))
+                            }, contentKey = { it == null }, label = "root") { p ->
+                                if (p == null) Onboarding(onDone = ::update, onRestored = { if (store.onboarded) profile = store.profile() })
+                                else Home(p, store, ::update, toggleTheme)
+                            }
                         }
                     }
                 }
@@ -110,12 +117,17 @@ val NightMuted = Color(0xFF9AA5B8)
 val NightLine = Color(0xFF2E384B)
 
 val LocalDarkTheme = compositionLocalOf { false }
+val LocalReducedMotion = compositionLocalOf { false }
 
 private fun outfit(w: Int) = Font(hero.water.shared.R.font.outfit, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 val Outfit = FontFamily(outfit(400), outfit(500), outfit(600), outfit(700), outfit(800))
 
 @Composable
 fun HeroTheme(buddy: Buddy, dark: Boolean = LocalDarkTheme.current, content: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    val reducedMotion = remember {
+        android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
     val onSurface = if (dark) NightInk else Ink
     val muted = if (dark) NightMuted else Muted
     val t = TextStyle(fontFamily = Outfit, color = onSurface)
@@ -155,7 +167,7 @@ fun HeroTheme(buddy: Buddy, dark: Boolean = LocalDarkTheme.current, content: @Co
         surfaceVariant = Color(0xFFF6EEE2), outline = Line,
         inverseSurface = Ink, inverseOnSurface = Color.White,
     )
-    CompositionLocalProvider(LocalDarkTheme provides dark) {
+    CompositionLocalProvider(LocalDarkTheme provides dark, LocalReducedMotion provides reducedMotion) {
         MaterialTheme(
             colorScheme = colors,
             typography = Typography(
@@ -175,6 +187,7 @@ fun HeroTheme(buddy: Buddy, dark: Boolean = LocalDarkTheme.current, content: @Co
 
 
 fun Modifier.enter(index: Int): Modifier = composed {
+    if (LocalReducedMotion.current) return@composed this
     val a = remember { Animatable(0f) }
     LaunchedEffect(Unit) { delay(80L + index * 70L); a.animateTo(1f, spring(.8f, Spring.StiffnessLow)) }
     graphicsLayer { alpha = a.value.coerceIn(0f, 1f); translationY = (1 - a.value) * 24.dp.toPx() }

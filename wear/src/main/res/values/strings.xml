@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">QuenchKwest</string>
+    <string name="tile_label">Water today</string>
     <string name="tile_description">Today\'s water and a button to add your usual drink</string>
 </resources>
