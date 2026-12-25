@@ -7,7 +7,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="QuenchKwest"
         android:theme="@style/Theme.QuenchKwest">
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait"
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|density|fontScale|keyboard|keyboardHidden|locale|layoutDirection">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -30,6 +30,16 @@
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/watch/" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".QuickTile"
+            android:exported="true"
+            android:icon="@drawable/ic_notif_droplet"
+            android:label="Log water"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
         <provider

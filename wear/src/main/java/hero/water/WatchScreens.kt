@@ -77,13 +77,21 @@ private fun outfit(w: Int) = Font(R.font.outfit, FontWeight(w), variationSetting
 
 private val Outfit = FontFamily(outfit(400), outfit(500), outfit(600), outfit(700))
 
-private val Colors = ColorScheme(
-    primary = Color(0xFF8CC8FF), primaryDim = Color(0xFF6FB2EE), onPrimary = Color(0xFF00325A),
-    primaryContainer = Color(0xFF12456F), onPrimaryContainer = Color(0xFFD3E9FF),
-    tertiary = Color(0xFFFFB273), onTertiary = Color(0xFF4A2300),
-    surfaceContainerLow = Color(0xFF18222C), surfaceContainer = Color(0xFF1E2A36), surfaceContainerHigh = Color(0xFF2B3A49),
-    onSurface = Color(0xFFF1F5FA), onSurfaceVariant = Color(0xFFB4BFCC),
-)
+fun watchColors(buddy: Buddy): ColorScheme {
+    val (primary, dim, onPrimary, container, onContainer) = when (buddy) {
+        Buddy.Water -> listOf(Color(0xFF8CC8FF), Color(0xFF6FB2EE), Color(0xFF00325A), Color(0xFF12456F), Color(0xFFD3E9FF))
+        Buddy.Milk -> listOf(Color(0xFFA6C4F5), Color(0xFF8AAEE8), Color(0xFF0F2C59), Color(0xFF1E3A63), Color(0xFFDCEAFF))
+        Buddy.Coffee -> listOf(Color(0xFFF0AD77), Color(0xFFDC965F), Color(0xFF4A2200), Color(0xFF5D3413), Color(0xFFFFE2C9))
+        Buddy.Cola -> listOf(Color(0xFFFF8C73), Color(0xFFE8735A), Color(0xFF541206), Color(0xFF6B2113), Color(0xFFFFDAD2))
+    }
+    return ColorScheme(
+        primary = primary, primaryDim = dim, onPrimary = onPrimary,
+        primaryContainer = container, onPrimaryContainer = onContainer,
+        tertiary = Color(0xFFFFB273), onTertiary = Color(0xFF4A2300),
+        surfaceContainerLow = Color(0xFF18222C), surfaceContainer = Color(0xFF1E2A36), surfaceContainerHigh = Color(0xFF2B3A49),
+        onSurface = Color(0xFFF1F5FA), onSurfaceVariant = Color(0xFFB4BFCC),
+    )
+}
 
 private val Type = Typography().run {
     copy(
@@ -95,8 +103,8 @@ private val Type = Typography().run {
 }
 
 @Composable
-fun WatchTheme(content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = Colors,
+fun WatchTheme(buddy: Buddy = Buddy.Water, content: @Composable () -> Unit) = MaterialTheme(
+    colorScheme = watchColors(buddy),
     typography = Type,
     content = content,
 )
@@ -109,19 +117,21 @@ fun WatchApp(
     var picked by remember { mutableStateOf<Drink?>(null) }
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(added) { if (added != null) { picked = null; haptic.performHapticFeedback(HapticFeedbackType.Confirm); delay(4_000); onAddedShown() } }
-    AppScaffold {
-        when {
-            loading -> Box(Modifier.fillMaxSize().background(Color.Black))
-            day == null -> Message(if (failed) "Can't reach Google Play services. Try again in a moment." else "Open QuenchKwest on your phone to get started.")
-            else -> BasicSwipeToDismissBox(
-                onDismissed = { if (added != null) onAddedShown() else picked = null },
-                userSwipeEnabled = added != null || picked != null,
-            ) { behind ->
-                val drink = picked
-                when {
-                    !behind && added != null -> Added(day.units, added, onUndo)
-                    !behind && drink != null -> Amount(day.units, drink, if (drink == Drink.Water) day.water else day.units.usual) { onAdd(drink, it) }
-                    else -> Today(day, onAdd = { onAdd(Drink.Water, it) }, onPick = { picked = it })
+    WatchTheme(day?.buddy ?: Buddy.Water) {
+        AppScaffold {
+            when {
+                loading -> Box(Modifier.fillMaxSize().background(Color.Black))
+                day == null -> Message(if (failed) "Can't reach Google Play services. Try again in a moment." else "Open QuenchKwest on your phone to get started.")
+                else -> BasicSwipeToDismissBox(
+                    onDismissed = { if (added != null) onAddedShown() else picked = null },
+                    userSwipeEnabled = added != null || picked != null,
+                ) { behind ->
+                    val drink = picked
+                    when {
+                        !behind && added != null -> Added(day.units, added, onUndo)
+                        !behind && drink != null -> Amount(day.units, drink, if (drink == Drink.Water) day.water else day.units.usual) { onAdd(drink, it) }
+                        else -> Today(day, onAdd = onAdd, onPick = { picked = it })
+                    }
                 }
             }
         }
@@ -129,7 +139,7 @@ fun WatchApp(
 }
 
 @Composable
-private fun Today(day: WatchDay, onAdd: (Int) -> Unit, onPick: (Drink) -> Unit) {
+private fun Today(day: WatchDay, onAdd: (Drink, Int) -> Unit, onPick: (Drink) -> Unit) {
     val list = rememberTransformingLazyColumnState()
     val morph = rememberTransformationSpec()
     ScreenScaffold(list, timeText = { TimeText(contentPadding = PaddingValues(top = 12.dp)) { timeTextCurvedText(it) } }) {
@@ -137,11 +147,18 @@ private fun Today(day: WatchDay, onAdd: (Int) -> Unit, onPick: (Drink) -> Unit) 
             Modifier.fillMaxSize().background(Color.Black), list, contentPadding = PaddingValues(bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            item { Glance(day) { onAdd(day.water) } }
+            item { Glance(day) { onAdd(Drink.Water, day.water) } }
             if (day.streak > 0) item { Text("${day.streak} day streak", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.titleMedium) }
             if (day.waiting > 0) item { Note("Will sync when your phone is near") }
+            if (day.presets.isNotEmpty()) {
+                item { Heading("Favorites") }
+                day.presets.forEach { preset ->
+                    val label = "${preset.name.ifEmpty { preset.drink.label }} · ${day.units.format(preset.ml)}"
+                    item { DrinkButton(label, preset.drink, Modifier.transformedHeight(this, morph), SurfaceTransformation(morph)) { onAdd(preset.drink, preset.ml) } }
+                }
+            }
             item { Heading("More water") }
-            item { Sizes(day, onAdd) }
+            item { Sizes(day) { onAdd(Drink.Water, it) } }
             item {
                 DrinkButton("Other amount", Drink.Water, Modifier.transformedHeight(this, morph), SurfaceTransformation(morph)) { onPick(Drink.Water) }
             }

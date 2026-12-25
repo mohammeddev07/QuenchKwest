@@ -78,4 +78,30 @@ class InsightsTest {
         val note = catDiary(emptyMap(), goal, emptySet(), monday)
         assertTrue(note, "nap" in note)
     }
+
+    @Test fun diaryDiffersByBuddyAndWeeksAgo() {
+        val logs = (1..14).associate { ago(it) to listOf(drink(9, 2000)) }
+        assertNotEquals(
+            catDiary(logs, goal, emptySet(), monday, buddy = Buddy.Water),
+            catDiary(logs, goal, emptySet(), monday, buddy = Buddy.Cola),
+        )
+        assertNotEquals(
+            catDiary(logs, goal, emptySet(), monday, weeksAgo = 0),
+            catDiary(logs, goal, emptySet(), monday, weeksAgo = 1),
+        )
+    }
+
+    @Test fun trendAndMilestonesComputeDailyTotalsAndUnlocks() {
+        val logs = (0..6).associate { ago(it) to listOf(drink(9, 2000)) }
+        val trend = trendOf(logs, goal, monday, days = 14)
+        assertEquals(14, trend.size)
+        assertEquals(monday, trend.last().date)
+        assertEquals(2000, trend.last().ml)
+        assertEquals(0, trend.first().ml)
+
+        val streak = streakOf(logs.keys, monday)
+        val milestones = milestonesOf(logs, goal, streak)
+        assertTrue(milestones.any { it.title == "7-day streak" && it.unlocked })
+        assertTrue(milestones.any { it.title == "30-day streak" && !it.unlocked })
+    }
 }

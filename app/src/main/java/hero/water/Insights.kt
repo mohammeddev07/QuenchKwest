@@ -44,3 +44,33 @@ fun insightsOf(logs: Map<LocalDate, List<Entry>>, today: LocalDate): Insights? {
         sevenBefore = average(between(8, 14).values),
     )
 }
+
+data class TrendPoint(val date: LocalDate, val ml: Int, val goal: Int)
+
+fun trendOf(logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate) -> Int, today: LocalDate, days: Int = 14): List<TrendPoint> {
+    val count = days.coerceAtLeast(1)
+    return (count - 1 downTo 0).map { offset ->
+        val date = today.minusDays(offset.toLong())
+        TrendPoint(date, logs[date].orEmpty().sumOf { it.effectiveMl }, goalOn(date))
+    }
+}
+
+data class Milestone(val title: String, val detail: String, val unlocked: Boolean)
+
+fun milestonesOf(logs: Map<LocalDate, List<Entry>>, goalOn: (LocalDate) -> Int, streak: Streak): List<Milestone> {
+    val totals = logs.mapValues { (_, entries) -> entries.sumOf { it.effectiveMl } }
+    val goalDays = totals.filter { (d, ml) -> ml >= goalOn(d) }.keys
+    val totalMl = totals.values.sumOf { it.toLong() }
+    val bestStreak = maxOf(streak.current, streak.best)
+    val weekOfGoals = goalDays.any { d -> (0L..6L).all { d.plusDays(it) in goalDays } }
+    return listOf(
+        Milestone("First sip", "Log your first drink", logs.values.any { it.isNotEmpty() }),
+        Milestone("First goal hit", "Reach your daily goal once", goalDays.isNotEmpty()),
+        Milestone("7-day streak", "Log drinks 7 days in a row", bestStreak >= 7),
+        Milestone("30-day streak", "Log drinks 30 days in a row", bestStreak >= 30),
+        Milestone("100-day streak", "Log drinks 100 days in a row", bestStreak >= 100),
+        Milestone("50 L logged", "Reach 50 liters total", totalMl >= 50_000L),
+        Milestone("200 L logged", "Reach 200 liters total", totalMl >= 200_000L),
+        Milestone("7 goals in a week", "Hit your goal 7 days straight", weekOfGoals),
+    )
+}

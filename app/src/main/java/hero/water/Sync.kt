@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -26,8 +28,12 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 
+enum class SyncState { Idle, Syncing, Synced, Offline }
+
 object Sync {
     val version = mutableIntStateOf(0)
+    val state = mutableStateOf(SyncState.Idle)
+    val lastSyncedAt = mutableLongStateOf(0L)
     val user: FirebaseUser? get() = Firebase.auth.currentUser
     private val listeners = mutableListOf<ListenerRegistration>()
 
@@ -49,6 +55,7 @@ object Sync {
     fun start(c: Context) {
         val uid = user?.uid ?: return
         stop()
+        state.value = SyncState.Syncing
         val app = c.applicationContext
         val store = Store(app)
         val db = Firebase.firestore
@@ -74,7 +81,8 @@ object Sync {
             userDoc.set(mapOf(
                 "buddy" to p.buddy.name, "gender" to p.gender.name, "weight" to p.weightKg, "activity" to p.activity.name,
                 "climate" to p.climate.name, "wake" to p.wake.toSecondOfDay(), "sleep" to p.sleep.toSecondOfDay(),
-                "goal" to p.goalMl, "reminders" to p.reminders, "units" to p.units.name, "lb" to p.lb, "dark" to p.dark, "at" to maxOf(store.profileStamp(), 1L),
+                "goal" to p.goalMl, "reminders" to p.reminders, "units" to p.units.name, "lb" to p.lb, "dark" to p.dark,
+                "presets" to encodePresets(p.presets), "at" to maxOf(store.profileStamp(), 1L),
             ))
         }
         var first = true
@@ -97,8 +105,15 @@ object Sync {
             }
         }
 
-        listeners += days.addSnapshotListener(MetadataChanges.INCLUDE) { snap, _ ->
-            if (snap == null || (first && snap.metadata.isFromCache)) return@addSnapshotListener
+        listeners += days.addSnapshotListener(MetadataChanges.INCLUDE) { snap, err ->
+            if (err != null) { state.value = SyncState.Offline; return@addSnapshotListener }
+            if (snap == null) return@addSnapshotListener
+            if (snap.metadata.isFromCache && first) { state.value = SyncState.Offline; return@addSnapshotListener }
+            if (snap.metadata.isFromCache) state.value = SyncState.Offline
+            else if (!snap.metadata.hasPendingWrites()) {
+                state.value = SyncState.Synced
+                lastSyncedAt.longValue = System.currentTimeMillis()
+            } else state.value = SyncState.Syncing
             var changed = false
             val docs = if (first) snap.documents else snap.getDocumentChanges(MetadataChanges.INCLUDE).map { it.document }
             for (doc in docs) {
@@ -137,6 +152,7 @@ object Sync {
         listeners.forEach { it.remove() }
         listeners.clear()
         Store.changed = null
+        state.value = SyncState.Idle
     }
 
     private fun marksIn(doc: DocumentSnapshot): Marks = (doc.get("marks") as? Map<*, *>).orEmpty().entries
@@ -151,6 +167,7 @@ object Sync {
             wake = LocalTime.ofSecondOfDay(s.getLong("wake")!!), sleep = LocalTime.ofSecondOfDay(s.getLong("sleep")!!),
             goalMl = s.getLong("goal")!!.toInt(), reminders = s.getBoolean("reminders") ?: false,
             units = units, lb = s.getBoolean("lb") ?: (units == Units.FlOz), dark = s.getBoolean("dark") ?: false,
+            presets = decodePresets(s.getString("presets") ?: ""),
         )
     }.getOrNull()
 

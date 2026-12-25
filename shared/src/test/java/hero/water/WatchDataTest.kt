@@ -3,6 +3,7 @@ package hero.water
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -116,5 +117,26 @@ class WatchDataTest {
         assertEquals(listOf(150, 330, 500), sizes(330))
         assertEquals(listOf(25, 250, 500), sizes(25))
         assertEquals(listOf(150, 250, 1000), sizes(1000))
+    }
+
+    @Test fun buddyAndPresetsRoundTripThroughState() {
+        val presets = listOf(Preset(Drink.Coffee, 240, "Morning cup"), Preset(Drink.Tea, 300))
+        val rich = state.copy(buddy = Buddy.Coffee, presets = presets)
+        assertEquals(rich, decodeState(encodeState(rich)))
+    }
+
+    @Test fun missingBuddyAndPresetsDefaultGracefully() {
+        val legacy = JSONObject(encodeState(state.copy(buddy = Buddy.Cola, presets = listOf(Preset(Drink.Water, 500, "Bottle")))))
+            .apply { remove("buddy"); remove("presets") }.toString()
+        val decoded = decodeState(legacy)
+        assertEquals(Buddy.Water, decoded?.buddy)
+        assertEquals(emptyList<Preset>(), decoded?.presets)
+    }
+
+    @Test fun watchDayPropagatesBuddyAndPresets() {
+        val presets = listOf(Preset(Drink.Milk, 250, "Warm milk"), Preset(Drink.Juice, 200))
+        val day = watchDay(state.copy(buddy = Buddy.Milk, presets = presets), emptyList(), emptyList(), noon)
+        assertEquals(Buddy.Milk, day.buddy)
+        assertEquals(presets, day.presets)
     }
 }

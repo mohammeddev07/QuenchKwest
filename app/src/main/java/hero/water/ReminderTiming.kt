@@ -13,14 +13,15 @@ private const val HABIT_DAYS = 7
 
 fun nextReminder(
     p: Profile, now: ZonedDateTime, today: List<Entry>, yesterday: List<Entry>, lastSent: Instant?,
-    usual: List<LocalTime> = emptyList(),
+    usual: List<LocalTime> = emptyList(), snoozeUntil: Instant? = null,
 ): ZonedDateTime? {
     if (!p.reminders || p.goalMl <= 0) return null
     val date = now.toLocalDate()
     val zone = now.zone
     val lastDrink = today.maxOfOrNull { date.atTime(it.at).atZone(zone).toInstant() }
         ?: yesterday.maxOfOrNull { date.minusDays(1).atTime(it.at).atZone(zone).toInstant() }
-    val quietUntil = listOfNotNull(lastDrink, lastSent).maxOrNull()?.let { minOf(it, now.toInstant()).plus(cooldown) }
+    val cooled = listOfNotNull(lastDrink, lastSent).maxOrNull()?.let { minOf(it, now.toInstant()).plus(cooldown) }
+    val quietUntil = listOfNotNull(cooled, snoozeUntil).maxOrNull()
     val seconds = Math.floorMod(p.sleep.toSecondOfDay() - p.wake.toSecondOfDay(), 86400).takeIf { it > 0 } ?: 86400
     val windows = if (p.wake < p.sleep) listOf(p.wake to p.sleep)
         else listOf(LocalTime.MIDNIGHT to p.sleep, p.wake to LocalTime.MIDNIGHT)
