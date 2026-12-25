@@ -35,7 +35,7 @@ object Watch {
             ready = store.onboarded, date = today, log = store.rawDay(today).first, goalMl = store.goalOn(today), wake = p.wake, sleep = p.sleep,
             units = p.units, streak = currentStreak(store.logs().keys, today), drink = drink, ml = ml,
             handled = seen.getStringSet("handled", emptySet())!!.toSet(), undone = seen.getStringSet("undone", emptySet())!!.toSet(),
-            buddy = p.buddy, presets = p.presets,
+            buddy = p.buddy, presets = p.presets, hiddenDrinks = p.hiddenDrinks,
         )
     }
 

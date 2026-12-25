@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">QuenchKwest</string>
+    <string name="tile_label">Agua de hoy</string>
+    <string name="tile_description">Tu agua de hoy y un botón para añadir tu bebida habitual</string>
+</resources>

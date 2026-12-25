@@ -124,6 +124,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.onSizeChanged
@@ -143,10 +144,10 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-fun layersOf(entries: List<Entry>, goal: Int): List<Pair<Drink, Float>> {
+fun layersOf(entries: List<Entry>, goal: Int, p: Profile = Profile()): List<Pair<Drink, Float>> {
     val out = mutableListOf<Pair<Drink, Float>>()
     for (e in entries) {
-        val f = e.effectiveMl / goal.toFloat()
+        val f = p.effectiveMl(e) / goal.toFloat()
         val last = out.lastOrNull()
         if (last?.first == e.drink) out[out.lastIndex] = e.drink to (last.second + f) else out += e.drink to f
     }
@@ -186,7 +187,8 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
     var rev by remember { mutableIntStateOf(0) }
     val history = remember(entries, rev, p.goalMl, synced, day) { store.history() }
     val streak = currentStreak(history.keys)
-    var drink by remember { mutableStateOf(store.last.first) }
+    var drink by remember { mutableStateOf(store.last.first.takeIf { it == Drink.Water || it !in p.hiddenDrinks } ?: Drink.Water) }
+    LaunchedEffect(p.hiddenDrinks) { if (drink != Drink.Water && drink in p.hiddenDrinks) drink = Drink.Water }
     var amount by remember(p.units) { mutableIntStateOf(store.last.second) }
     var sheet by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -197,9 +199,11 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
     var showCatHint by remember { mutableStateOf(!store.sawCatHint) }
     val toasts = rememberToastStackState()
     val haptic = LocalHapticFeedback.current
+    val undoLabel = stringResource(R.string.home_undo)
+    val addedLabel = stringResource(R.string.home_added)
 
     val todayGoal = remember(day, rev, p.goalMl, synced) { store.goalOn(day) }
-    val total = entries.sumOf { it.effectiveMl }
+    val total = entries.sumOf { p.effectiveMl(it) }
     val progress = total / todayGoal.toFloat()
     fun reload() {
         val shown = entries.toMutableList()
@@ -217,19 +221,19 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
         val on = LocalDate.now()
         val e = Entry(LocalTime.now().withNano(0), d, ml)
         val before = store.today()
-        val wasDone = before.sumOf { it.effectiveMl }
+        val wasDone = before.sumOf { p.effectiveMl(it) }
         val goal = store.goalOn(on)
         val added = change(on, null, e).first { it.id == e.id }
         store.last = d to ml
         slosh++; catAnim = CatAnim.Jump
         if (fromPicker) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        if (wasDone < goal && wasDone + e.effectiveMl >= goal) burst++
-        val msg = "Added ${p.units.format(ml)} ${d.label.lowercase()}"
-        toasts.show(msg, "Undo") { change(on, added, null) }
+        if (wasDone < goal && wasDone + p.effectiveMl(e) >= goal) burst++
+        val msg = "$addedLabel ${p.units.format(ml)} ${d.label.lowercase()}"
+        toasts.show(msg, undoLabel) { change(on, added, null) }
     }
     fun remove(on: LocalDate, e: Entry) {
         change(on, e, null)
-        toasts.show("Removed ${p.units.format(e.ml)} ${e.drink.label.lowercase()}", "Undo") { change(on, null, e) }
+        toasts.show("Removed ${p.units.format(e.ml)} ${e.drink.label.lowercase()}", undoLabel) { change(on, null, e) }
     }
     fun dismissCatHint() {
         if (showCatHint) {
@@ -254,7 +258,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
                     Box(Modifier.fillMaxWidth().height(artHeight), contentAlignment = Alignment.BottomCenter) {
                         VesselArt(p.buddy, progress, Modifier.padding(bottom = 8.dp).sizeIn(maxWidth = 220.dp, maxHeight = artHeight - 20.dp).semantics {
                             contentDescription = "${p.buddy.title}, ${percentOf(total, todayGoal)} percent full"
-                        }, slosh = slosh, layers = remember(entries, todayGoal) { layersOf(entries, todayGoal) })
+                        }, slosh = slosh, layers = remember(entries, todayGoal, p.hydrationOverrides) { layersOf(entries, todayGoal, p) })
                         RoamingCat(catAnim, mood = moodOf(p.copy(goalMl = todayGoal), total, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
                             dismissCatHint()
                             catAnim = if (awake(p)) CatAnim.Jump else CatAnim.Wake; slosh++
@@ -276,12 +280,12 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
                         item {
                             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Today's sips", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                                Text(stringResource(R.string.home_todays_sips), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                                 TextButton({ showHistory = true }) {
-                                    Text("History", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+                                    Text(stringResource(R.string.home_history), style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
                                 }
                             }
-                            if (entries.isEmpty()) Text("Nothing yet. Tap Add below to log your first sip.",
+                            if (entries.isEmpty()) Text(stringResource(R.string.home_empty_hint),
                                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
                         }
                         items(entries.reversed(), key = { it.id }) { e ->
@@ -290,11 +294,11 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
                                 onDelete = { remove(day, e) },
                                 modifier = Modifier.animateItem(),
                             ) { triggerDelete ->
-                                LogRow(e, p.units, onEdit = { editing = day to e }, onRemove = triggerDelete)
+                                LogRow(e, p, onEdit = { editing = day to e }, onRemove = triggerDelete)
                             }
                         }
                         if (entries.isNotEmpty()) item {
-                            Text("Tap to edit, swipe left to delete", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), textAlign = TextAlign.Center,
+                            Text(stringResource(R.string.home_row_hint), Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
                         }
                     }
@@ -318,7 +322,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
                         Box(Modifier.fillMaxWidth().height(artHeight), contentAlignment = Alignment.BottomCenter) {
                             VesselArt(p.buddy, progress, Modifier.padding(bottom = 8.dp).sizeIn(maxWidth = 220.dp, maxHeight = artHeight - 20.dp).semantics {
                                 contentDescription = "${p.buddy.title}, ${percentOf(total, todayGoal)} percent full"
-                            }, slosh = slosh, layers = remember(entries, todayGoal) { layersOf(entries, todayGoal) })
+                            }, slosh = slosh, layers = remember(entries, todayGoal, p.hydrationOverrides) { layersOf(entries, todayGoal, p) })
                             RoamingCat(catAnim, mood = moodOf(p.copy(goalMl = todayGoal), total, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
                                 dismissCatHint()
                                 catAnim = if (awake(p)) CatAnim.Jump else CatAnim.Wake; slosh++
@@ -340,12 +344,12 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
                     }
                     item {
                         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Today's sips", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                            Text(stringResource(R.string.home_todays_sips), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                             TextButton({ showHistory = true }) {
-                                Text("History", style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
+                                Text(stringResource(R.string.home_history), style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.primary))
                             }
                         }
-                        if (entries.isEmpty()) Text("Nothing yet. Tap Add below to log your first sip.",
+                        if (entries.isEmpty()) Text(stringResource(R.string.home_empty_hint),
                             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp))
                     }
                     items(entries.reversed(), key = { it.id }) { e ->
@@ -354,11 +358,11 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
                             onDelete = { remove(day, e) },
                             modifier = Modifier.animateItem(),
                         ) { triggerDelete ->
-                            LogRow(e, p.units, onEdit = { editing = day to e }, onRemove = triggerDelete)
+                            LogRow(e, p, onEdit = { editing = day to e }, onRemove = triggerDelete)
                         }
                     }
                     if (entries.isNotEmpty()) item {
-                        Text("Tap to edit, swipe left to delete", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), textAlign = TextAlign.Center,
+                        Text(stringResource(R.string.home_row_hint), Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
                     }
                 }
@@ -384,9 +388,13 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
         }
     }
 
-    if (sheet) DrinkSheet(p.units, drink, amount, at = null, presets = p.presets, onPresets = { onProfile(p.copy(presets = it)) }, onDismiss = { sheet = false }, onDelete = null) { d, ml, _ -> drink = d; amount = ml; sheet = false; add(d, ml, fromPicker = true) }
+    if (sheet) DrinkSheet(p.units, drink, amount, at = null, presets = p.presets, onPresets = { onProfile(p.copy(presets = it)) },
+        onDismiss = { sheet = false }, onDelete = null, visibleDrinks = p.visibleDrinks(), hydrationOf = p::hydrationOf) { d, ml, _ ->
+        drink = d; amount = ml; sheet = false; add(d, ml, fromPicker = true)
+    }
     editing?.let { (on, old) ->
-        DrinkSheet(p.units, old.drink, old.ml, old.at, date = on, onDismiss = { editing = null }, onDelete = { editing = null; remove(on, old) }) { d, ml, at ->
+        DrinkSheet(p.units, old.drink, old.ml, old.at, date = on, onDismiss = { editing = null }, onDelete = { editing = null; remove(on, old) },
+            visibleDrinks = p.visibleDrinks(), hydrationOf = p::hydrationOf) { d, ml, at ->
             editing = null
             val time = at ?: old.at
             change(on, old, Entry(if (on == LocalDate.now()) minOf(time, LocalTime.now().withNano(0)) else time, d, ml))
@@ -620,6 +628,7 @@ private fun SettingsPage(p: Profile, store: Store, onProfile: (Profile) -> Unit,
     var allowed by remember { mutableStateOf(nm.areNotificationsEnabled()) }
     var denied by remember { mutableStateOf(false) }
     var channelEnabled by remember { mutableStateOf(Reminder.enabled(ctx)) }
+    var customizeDrinks by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         allowed = nm.areNotificationsEnabled()
         val available = Reminder.enabled(ctx)
@@ -659,24 +668,24 @@ private fun SettingsPage(p: Profile, store: Store, onProfile: (Profile) -> Unit,
         Box(contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton("Back", onBack) { Chevron(left = true) }
-            Text("Settings", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            IconButton(stringResource(R.string.back), onBack) { Chevron(left = true) }
+            Text(stringResource(R.string.settings_title), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 28.dp)) {
             GoalSettings(p, onProfile)
 
-            SettingsHeading("Your buddy")
+            SettingsHeading(stringResource(R.string.settings_your_buddy))
             BuddyPicker(p.buddy) { onProfile(p.copy(buddy = it)) }
             Text("On Home, double-tap your cat to play or hold to pet.",
                 Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.bodyMedium)
 
-            SettingsHeading("Preferences")
+            SettingsHeading(stringResource(R.string.settings_preferences))
             SettingsGroup {
                 Row(Modifier.fillMaxWidth().toggleable(p.dark, role = Role.Switch) {
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     onToggleTheme(switchCenter)
                 }.heightIn(min = 60.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Dark mode", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.settings_dark_mode), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Switch(p.dark, null, Modifier.onGloballyPositioned { coords ->
                         val pos = coords.positionInRoot()
                         switchCenter = Offset(pos.x + coords.size.width / 2f, pos.y + coords.size.height / 2f)
@@ -684,16 +693,21 @@ private fun SettingsPage(p: Profile, store: Store, onProfile: (Profile) -> Unit,
                         uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant, uncheckedTrackColor = MaterialTheme.colorScheme.surface))
                 }
                 SettingsDivider()
-                UnitSetting("Volume", Units.entries.map { it.label }, p.units.ordinal) {
+                UnitSetting(stringResource(R.string.settings_volume), Units.entries.map { it.label }, p.units.ordinal) {
                     onProfile(p.copy(units = Units.entries[it]))
                 }
                 SettingsDivider()
-                UnitSetting("Weight", listOf("kg", "lb"), if (p.lb) 1 else 0) {
+                UnitSetting(stringResource(R.string.settings_weight), listOf("kg", "lb"), if (p.lb) 1 else 0) {
                     onProfile(p.copy(lb = it == 1))
                 }
+                SettingsDivider()
+                SettingsAction(
+                    stringResource(R.string.settings_customize_drinks),
+                    stringResource(R.string.settings_customize_drinks_detail),
+                ) { customizeDrinks = true }
             }
 
-            SettingsHeading("Schedule & reminders")
+            SettingsHeading(stringResource(R.string.settings_schedule_reminders))
             SettingsGroup {
                 ScheduleEditor(p, onProfile)
                 SettingsDivider()
@@ -724,11 +738,19 @@ private fun SettingsPage(p: Profile, store: Store, onProfile: (Profile) -> Unit,
             }
             if (Health.supported) HealthCard(store)
 
-            SettingsHeading("Account & data")
+            SettingsHeading(stringResource(R.string.settings_account_data))
             SettingsGroup {
                 SyncCard()
                 SettingsDivider()
-                SettingsAction("Export my data", "Share your drink history as a JSON file.") { shareExport(ctx, store) }
+                SettingsAction(
+                    stringResource(R.string.settings_export_json),
+                    stringResource(R.string.settings_export_json_detail),
+                ) { shareExport(ctx, store) }
+                SettingsDivider()
+                SettingsAction(
+                    stringResource(R.string.settings_export_csv),
+                    stringResource(R.string.settings_export_csv_detail),
+                ) { shareCsvExport(ctx, store) }
                 SettingsDivider()
                 SettingsAction("Import backup", "Restore drinks from a QuenchKwest JSON file.") {
                     importPicker.launch(arrayOf("application/json", "*/*"))
@@ -744,12 +766,13 @@ private fun SettingsPage(p: Profile, store: Store, onProfile: (Profile) -> Unit,
                     )
                 }
             }
-            SettingsHeading("App updates")
+            SettingsHeading(stringResource(R.string.settings_app_updates))
             SettingsGroup { AppUpdates() }
         }
         }
         }
     }
+    if (customizeDrinks) DrinkCustomizeSheet(p, onProfile) { customizeDrinks = false }
 }
 
 @Composable
@@ -964,7 +987,7 @@ private fun Stats(p: Profile, total: Int, goal: Int = p.goalMl) {
 private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
 @Composable
-private fun LogRow(e: Entry, units: Units, onEdit: () -> Unit, onRemove: () -> Unit) {
+private fun LogRow(e: Entry, p: Profile, onEdit: () -> Unit, onRemove: () -> Unit) {
     Row(Modifier.fillMaxWidth()
         .clickable(onClickLabel = "Edit", onClick = onEdit)
         .semantics { customActions = listOf(CustomAccessibilityAction("Delete") { onRemove(); true }) }
@@ -976,9 +999,82 @@ private fun LogRow(e: Entry, units: Units, onEdit: () -> Unit, onRemove: () -> U
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(e.drink.label, style = MaterialTheme.typography.titleMedium)
-            Text(e.at.format(clock) + if (e.drink.hydration < 1f) " · counts ${units.format(e.effectiveMl)}" else "", style = MaterialTheme.typography.bodyMedium)
+            val h = p.hydrationOf(e.drink)
+            Text(e.at.format(clock) + if (h < 1f) " · counts ${p.units.format(p.effectiveMl(e))}" else "", style = MaterialTheme.typography.bodyMedium)
         }
-        Text(units.format(e.ml), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+        Text(p.units.format(e.ml), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DrinkCustomizeSheet(p: Profile, onProfile: (Profile) -> Unit, onDismiss: () -> Unit) {
+    HeroSheet(onDismiss) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+            Text(stringResource(R.string.drinks_customize_title), style = MaterialTheme.typography.headlineLarge)
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.drinks_customize_note), style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(16.dp))
+            SettingsGroup {
+                Drink.entries.forEachIndexed { index, k ->
+                    if (index > 0) SettingsDivider()
+                    val visible = k == Drink.Water || k !in p.hiddenDrinks
+                    val pct = (p.hydrationOf(k) * 100f).roundToInt().coerceIn(50, 100)
+                    val defaultPct = (k.hydration * 100f).roundToInt()
+                    fun stepHydration(delta: Int) {
+                        val nextPct = (pct + delta).coerceIn(50, 100)
+                        val nextOverrides = if (nextPct == defaultPct) p.hydrationOverrides - k else p.hydrationOverrides + (k to nextPct / 100f)
+                        onProfile(p.copy(hydrationOverrides = nextOverrides))
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.graphicsLayer { alpha = if (visible) 1f else .45f }) {
+                            Droplet(k.color, Modifier.height(20.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(k.label, Modifier.weight(1f).graphicsLayer { alpha = if (visible) 1f else .45f }, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton({ stepHydration(-5) }, enabled = pct > 50,
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.size(36.dp).semantics { contentDescription = "Decrease ${k.label} hydration" }) {
+                                Text("−", style = MaterialTheme.typography.titleMedium.copy(color = Color.Unspecified))
+                            }
+                            Text("$pct%", Modifier.widthIn(min = 38.dp), textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelLarge.copy(color = if (pct != defaultPct) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface))
+                            TextButton({ stepHydration(5) }, enabled = pct < 100,
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.size(36.dp).semantics { contentDescription = "Increase ${k.label} hydration" }) {
+                                Text("+", style = MaterialTheme.typography.titleMedium.copy(color = Color.Unspecified))
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        if (k != Drink.Water) {
+                            Switch(
+                                checked = visible,
+                                onCheckedChange = { show ->
+                                    val nextHidden = if (show) p.hiddenDrinks - k else p.hiddenDrinks + k
+                                    onProfile(p.copy(hiddenDrinks = nextHidden))
+                                },
+                                colors = SwitchDefaults.colors(
+                                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    uncheckedTrackColor = MaterialTheme.colorScheme.surface,
+                                ),
+                            )
+                        } else {
+                            Spacer(Modifier.width(52.dp))
+                        }
+                    }
+                }
+            }
+            if (p.hiddenDrinks.isNotEmpty() || p.hydrationOverrides.isNotEmpty()) {
+                TextButton(
+                    onClick = { onProfile(p.copy(hiddenDrinks = emptySet(), hydrationOverrides = emptyMap())) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                ) {
+                    Text(stringResource(R.string.drinks_reset_defaults), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
     }
 }
 
@@ -994,6 +1090,8 @@ fun DrinkSheet(
     onPresets: ((List<Preset>) -> Unit)? = null,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
+    visibleDrinks: List<Drink> = Drink.entries,
+    hydrationOf: (Drink) -> Float = { it.hydration },
     onSave: (Drink, Int, LocalTime?) -> Unit,
 ) {
     var d by rememberSaveable { mutableStateOf(current) }
@@ -1001,6 +1099,9 @@ fun DrinkSheet(
     var time by rememberSaveable { mutableStateOf(at) }
     var future by rememberSaveable { mutableStateOf(false) }
     var pickTime by rememberSaveable { mutableStateOf(false) }
+    val shown = remember(visibleDrinks, d) {
+        if (d in visibleDrinks) visibleDrinks else (visibleDrinks + d).sortedBy { it.ordinal }
+    }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
@@ -1014,7 +1115,7 @@ fun DrinkSheet(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val columns = (maxWidth.value / (82 * LocalDensity.current.fontScale)).toInt().coerceIn(1, 5)
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Drink.entries.chunked(columns).forEach { drinks ->
+                    shown.chunked(columns).forEach { drinks ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             drinks.forEach { k ->
                                 val selected = d == k
@@ -1057,7 +1158,7 @@ fun DrinkSheet(
                     }, slosh = slosh, layers = listOf(d to 1f), stiffness = Spring.StiffnessMedium)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(units.format(ml), style = MaterialTheme.typography.headlineLarge)
-                    Text("${units.format((ml * d.hydration).roundToInt())} toward goal", style = MaterialTheme.typography.bodyMedium)
+                    Text("${units.format((ml * hydrationOf(d)).roundToInt())} toward goal", style = MaterialTheme.typography.bodyMedium)
                     Row {
                         for (direction in listOf(-1, 1)) {
                             val next = units.stepDrink(ml, direction)
