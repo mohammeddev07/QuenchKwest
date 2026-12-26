@@ -158,7 +158,14 @@ fun RoamingCat(override: CatAnim?, mood: CatMood, replayKey: Any?, onDone: () ->
                     delay(anim.frames.sumOf { it.second })
                     anim = CatAnim.Idle
                 }
-                in 12..34 -> { toSide(); delay(Random.nextLong(3_000, 8_000)) }
+                in 12..34 -> {
+                    toSide()
+                    delay(Random.nextLong(1_000, 3_000))
+                    anim = listOf(CatAnim.TailSwish, CatAnim.EarTwitch, CatAnim.Glance).random()
+                    delay(anim.frames.sumOf { it.second })
+                    anim = CatAnim.Idle
+                    delay(Random.nextLong(1_000, 4_000))
+                }
                 in 35..59 -> runTo(if (x.value > 0) -1f else 1f)
                 in 60..69 -> jump()
                 in 70..79 -> coroutineScope {
@@ -169,6 +176,10 @@ fun RoamingCat(override: CatAnim?, mood: CatMood, replayKey: Any?, onDone: () ->
                 in 80..87 -> {
                     val out = if (Random.nextBoolean()) 1.9f else -1.9f
                     runTo(out, 380); delay(Random.nextLong(600, 1_500)); x.snapTo(-out); runTo(if (out > 0) -1f else 1f, 380)
+                }
+                in 88..91 -> {
+                    val home = if (x.value > 0) 1f else -1f
+                    runTo(-home, 330); runTo(home, 330)
                 }
                 else -> { toSide(); delay(Random.nextLong(5_000, 10_000)) }
             }
