@@ -53,6 +53,7 @@ class Widget : AppWidgetProvider() {
 
     companion object {
         private const val ADD = "hero.water.WIDGET_ADD"
+        private const val WIDGET_CAT_PX = 300
         private const val ADD_WATER = "hero.water.WIDGET_ADD_WATER"
 
         fun refresh(c: Context) {
@@ -74,7 +75,9 @@ class Widget : AppWidgetProvider() {
                 val s = widgetState(todayProfile, drank, drink, ml)
                 val accent = p.buddy.accent.toArgb()
                 val mood = moodOf(todayProfile, drank, LocalTime.now())
-                v.setImageViewResource(R.id.cat, catDrawable(mood))
+                val outfit = catOutfit(LocalDate.now())
+                if (outfit.plain) v.setImageViewResource(R.id.cat, catDrawable(mood))
+                else v.setImageViewBitmap(R.id.cat, catStill(c.resources, catDrawable(mood), outfit, WIDGET_CAT_PX))
                 v.setTextViewText(R.id.title, p.buddy.cat)
                 v.setTextViewText(R.id.percent, "${s.percent}%")
                 v.setTextColor(R.id.percent, accent)

@@ -1,6 +1,7 @@
 package hero.water
 
 import android.content.ComponentName
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.concurrent.futures.CallbackToFutureAdapter
 import androidx.wear.protolayout.ActionBuilders
@@ -33,6 +34,8 @@ import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.ListenableFuture
 import hero.water.shared.R
+import java.io.ByteArrayOutputStream
+import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +46,8 @@ import kotlinx.coroutines.withTimeout
 private const val ADD = "add:"
 private const val UNDO = "undo:"
 private const val UNDO_MS = 10_000L
-private const val IMAGES = "1"
+private const val IMAGES = "2"
+private const val TILE_CAT_PX = 150
 private const val PATIENCE_MS = 4_000L
 private const val FRESH_MS = 15 * 60_000L
 private const val RETRY_MS = 60_000L
@@ -86,7 +90,7 @@ class WatchTile : TileService() {
                             .setValidity(TimeInterval.Builder().setStartMillis(undo.until - UNDO_MS).setEndMillis(undo.until).build()).build())
                     }
                     timeline.addTimelineEntry(TimelineEntry.Builder().setLayout(layout(null)).build())
-                    reply.set(TileBuilders.Tile.Builder().setResourcesVersion(IMAGES).setFreshnessIntervalMillis(if (loaded.isFailure) RETRY_MS else FRESH_MS)
+                    reply.set(TileBuilders.Tile.Builder().setResourcesVersion(imagesVersion()).setFreshnessIntervalMillis(if (loaded.isFailure) RETRY_MS else FRESH_MS)
                         .setTileTimeline(timeline.build()).build())
                 } catch (e: Exception) {
                     reply.setException(e)
@@ -97,14 +101,27 @@ class WatchTile : TileService() {
 
     override fun onTileResourcesRequest(request: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
         CallbackToFutureAdapter.getFuture { reply ->
-            reply.set(ResourceBuilders.Resources.Builder().setVersion(IMAGES).apply {
+            reply.set(ResourceBuilders.Resources.Builder().setVersion(request.version).apply {
+                val outfit = catOutfit(LocalDate.now())
                 CatMood.entries.forEach { mood ->
-                    addIdToImageMapping(mood.name, ResourceBuilders.ImageResource.Builder().setAndroidResourceByResId(
-                        ResourceBuilders.AndroidImageResourceByResId.Builder().setResourceId(tileFrame(mood)).build()).build())
+                    addIdToImageMapping(mood.name, ResourceBuilders.ImageResource.Builder().apply {
+                        if (outfit.plain) setAndroidResourceByResId(
+                            ResourceBuilders.AndroidImageResourceByResId.Builder().setResourceId(tileFrame(mood)).build())
+                        else setInlineResource(dressed(mood, outfit))
+                    }.build())
                 }
             }.build())
             "images"
         }
+
+    private fun imagesVersion() = catOutfit(LocalDate.now()).let { "$IMAGES-${it.hat}-${it.lantern}" }
+
+    private fun dressed(mood: CatMood, outfit: CatOutfit): ResourceBuilders.InlineImageResource {
+        val still = catStill(resources, tileFrame(mood), outfit, TILE_CAT_PX)
+        val png = ByteArrayOutputStream().also { still.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return ResourceBuilders.InlineImageResource.Builder().setData(png).setWidthPx(still.width).setHeightPx(still.height)
+            .setFormat(ResourceBuilders.IMAGE_FORMAT_UNDEFINED).build()
+    }
 
     private suspend fun load(clicked: String): Shown {
         val link = WatchLink(this)
@@ -150,8 +167,11 @@ class WatchTile : TileService() {
             .build())
         .build()
 
-    private fun cat(mood: CatMood, height: Float = 50f) =
-        LayoutElementBuilders.Image.Builder().setResourceId(mood.name).setWidth(dp(height * .9f)).setHeight(dp(height)).build()
+    private fun cat(mood: CatMood, height: Float = 50f): LayoutElementBuilders.Image {
+        val outfit = catOutfit(LocalDate.now())
+        return LayoutElementBuilders.Image.Builder().setResourceId(mood.name)
+            .setWidth(dp(height * .9f * outfit.stillWidth)).setHeight(dp(height * outfit.stillHeight)).build()
+    }
 
     private fun MaterialScope.today(day: WatchDay, undo: WatchDrink?) = LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
         .setModifiers(Modifiers.Builder().setClickable(open()).build())

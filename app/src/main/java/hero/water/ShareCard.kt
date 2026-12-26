@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -117,10 +116,9 @@ private fun renderWeeklyCard(
     canvas.drawText("Last 7 days", 104f, 214f, subtitlePaint)
 
     val catRes = if (goalsHit >= 4) hero.water.shared.R.drawable.cat_j2 else hero.water.shared.R.drawable.cat_i0
-    BitmapFactory.decodeResource(c.resources, catRes)?.let { catBmp ->
-        val catH = 220f
-        val catW = catH * catBmp.width / catBmp.height.coerceAtLeast(1)
-        val catRect = RectF(w - 104f - catW, 108f, w - 104f, 108f + catH)
+    catStill(c.resources, catRes, catOutfit(today), 495).let { catBmp ->
+        val scale = 220f / 495
+        val catRect = RectF(w - 104f - catBmp.width * scale, 328f - catBmp.height * scale, w - 104f, 328f)
         val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(catBmp, null, catRect, bmpPaint)
         catBmp.recycle()
