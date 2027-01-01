@@ -6,6 +6,13 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
+import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -106,6 +113,36 @@ internal fun checkmarkPhases(progress: Float): Pair<Float, Float> {
     val circle = (p / 0.55f).coerceIn(0f, 1f)
     val tick = ((p - 0.52f) / 0.48f).coerceIn(0f, 1f)
     return circle to tick
+}
+
+@Composable
+internal fun rememberPage(open: Boolean) =
+    remember { MutableTransitionState(open) }.apply { targetState = open }
+
+internal val MutableTransitionState<Boolean>.covering get() = isIdle && currentState
+
+private const val REST_AFTER = 10f
+private const val SLOW_DOWN = 2f
+
+internal fun motionPace(awake: Float) = ((REST_AFTER + SLOW_DOWN - awake) / SLOW_DOWN).coerceIn(0f, 1f)
+
+@Composable
+internal fun rememberRestingClock(wake: Any?, playing: Boolean): FloatState {
+    val clock = remember { mutableFloatStateOf(0f) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(wake, playing, owner) {
+        if (playing) owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var awake = 0f
+            var last = withInfiniteAnimationFrameNanos { it }
+            while (motionPace(awake) > 0f) withInfiniteAnimationFrameNanos { now ->
+                val step = (now - last) / 1_000_000_000f
+                last = now
+                awake += step
+                clock.floatValue += step * motionPace(awake)
+            }
+        }
+    }
+    return clock
 }
 
 @Composable

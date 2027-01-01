@@ -10,7 +10,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -98,6 +97,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
     }
     var rev by remember { mutableIntStateOf(0) }
     var showInsights by rememberSaveable { mutableStateOf(false) }
+    val insightsPage = rememberPage(showInsights)
     var editing by rememberSaveable { mutableStateOf<Pair<LocalDate, Entry>?>(null) }
     var adding by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val toasts = rememberToastStackState()
@@ -132,7 +132,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
                     }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                    StreakCard(p, streak, history.keys, today, Modifier.padding(horizontal = 20.dp).enter(0))
+                    StreakCard(p, streak, history.keys, today, Modifier.padding(horizontal = 20.dp).enter(0), playing = !insightsPage.covering)
                     Spacer(Modifier.height(16.dp))
                     Card(Modifier.enter(1)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -162,7 +162,7 @@ fun History(p: Profile, store: Store, history: Map<LocalDate, DayStat>, onChange
             }
         }
     }
-    AnimatedVisibility(showInsights, enter = slideInHorizontally(tween(380)) { it }, exit = slideOutHorizontally(tween(320)) { it }) {
+    AnimatedVisibility(insightsPage, enter = slideInHorizontally(tween(380)) { it }, exit = slideOutHorizontally(tween(320)) { it }) {
         val logs = remember(history, rev) { store.logs() }
         val insights = remember(logs, today) { insightsOf(logs, today) }
         InsightsPage(
@@ -234,7 +234,7 @@ fun Chevron(left: Boolean, color: Color = MaterialTheme.colorScheme.onSurface) =
 
 
 @Composable
-private fun StreakCard(p: Profile, streak: Streak, logged: Set<LocalDate>, today: LocalDate, modifier: Modifier) {
+private fun StreakCard(p: Profile, streak: Streak, logged: Set<LocalDate>, today: LocalDate, modifier: Modifier, playing: Boolean) {
     val doneToday = today in logged
     val dark = LocalDarkTheme.current
     val warmBg = if (dark) Color(0xFF2E1E14) else Color(0xFFFFE9D6)
@@ -244,7 +244,7 @@ private fun StreakCard(p: Profile, streak: Streak, logged: Set<LocalDate>, today
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = warmBg) {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Flame(lit = doneToday || streak.current > 0, Modifier.size(56.dp))
+                Flame(lit = doneToday || streak.current > 0, Modifier.size(56.dp), playing)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.Bottom) {
@@ -316,11 +316,11 @@ fun Snowflake(modifier: Modifier) {
 }
 
 @Composable
-fun Flame(lit: Boolean, modifier: Modifier) {
+fun Flame(lit: Boolean, modifier: Modifier, playing: Boolean = true, wake: Int = 0) {
     val dark = LocalDarkTheme.current
-    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "flame")
-    val f by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "f")
+    val clock = rememberRestingClock(wake, lit && playing && !LocalReducedMotion.current)
     Canvas(modifier.aspectRatio(.8f)) {
+        val f = (1 - kotlin.math.cos(clock.floatValue / .7f * Math.PI.toFloat())) / 2
         val w = size.width; val h = size.height
         val sway = if (lit) (f - .5f) * w * .08f else 0f
         fun flame(scale: Float, color: Color) {
