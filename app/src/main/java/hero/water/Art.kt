@@ -3,12 +3,8 @@ package hero.water
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -90,7 +86,7 @@ private fun Modifier.affection(progress: Animatable<Float, androidx.compose.anim
     }
 
 @Composable
-fun RoamingCat(override: CatAnim?, mood: CatMood, replayKey: Any?, onDone: () -> Unit, modifier: Modifier = Modifier, onTap: () -> Unit) {
+fun RoamingCat(override: CatAnim?, mood: CatMood, replayKey: Any?, onDone: () -> Unit, modifier: Modifier = Modifier, playing: Boolean = true, onTap: () -> Unit) {
     val sleepy = mood == CatMood.Asleep
     val calm = LocalReducedMotion.current
     val x = remember { Animatable(1f) }
@@ -98,7 +94,8 @@ fun RoamingCat(override: CatAnim?, mood: CatMood, replayKey: Any?, onDone: () ->
     var facingLeft by remember { mutableStateOf(true) }
     var action by remember { mutableStateOf<CatAction?>(null) }
     val hearts = remember { Animatable(0f) }
-    LaunchedEffect(override, mood, action, calm) {
+    LaunchedEffect(override, mood, action, calm, playing) {
+        if (!playing) return@LaunchedEffect
         hearts.snapTo(0f)
         if (override != null) {
             action = null
@@ -210,7 +207,7 @@ fun RoamingCat(override: CatAnim?, mood: CatMood, replayKey: Any?, onDone: () ->
                 onLongClick = { action = CatAction.Pet },
                 onDoubleClick = { action = CatAction.Dash },
             ),
-            replayKey = if (override != null) replayKey else null) { if (override != null) onDone() }
+            playing = playing, replayKey = if (override != null) replayKey else null) { if (override != null) onDone() }
     }
 }
 
@@ -260,6 +257,7 @@ fun VesselArt(
     buddy: Buddy, fill: Float, modifier: Modifier = Modifier, slosh: Int = 0, liquid: Color = buddy.liquid,
     layers: List<Pair<Drink, Float>>? = null,
     stiffness: Float = Spring.StiffnessVeryLow,
+    playing: Boolean = true,
 ) {
     val reducedMotion = LocalReducedMotion.current
     val animLevel by animateFloatAsState(fill.coerceIn(0f, 1f), spring(dampingRatio = .62f, stiffness = stiffness), label = "level")
@@ -275,22 +273,13 @@ fun VesselArt(
             wobble.animateTo(0f, tween(1800))
         }
     }
-    val phase: Float
-    val rise: Float
-    val steam: Float
-    if (reducedMotion) {
-        phase = 0f
-        rise = 0f
-        steam = 0.5f
-    } else {
-        val t = rememberInfiniteTransition(label = "vessel")
-        phase = t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "phase").value
-        rise = t.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "rise").value
-        steam = t.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "steam").value
-    }
+    val clock = rememberRestingClock(slosh, playing && !reducedMotion)
     val shape = shapeOf(buddy.vessel)
 
     Canvas(modifier.aspectRatio(shape.aspect)) {
+        val phase = clock.floatValue / 2.6f * (2 * PI).toFloat()
+        val rise = clock.floatValue / 4.2f
+        val steam = if (reducedMotion) .5f else clock.floatValue / 2.4f
         val s = size
         val stroke = s.minDimension * .028f
         val body = smooth(shape.outline, s, closed = true)
