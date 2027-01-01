@@ -192,6 +192,9 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
     var amount by remember(p.units) { mutableIntStateOf(store.last.second) }
     var sheet by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    val historyPage = rememberPage(showHistory)
+    val settingsPage = rememberPage(settings)
+    val playing = !historyPage.covering && !settingsPage.covering
     var slosh by remember { mutableIntStateOf(0) }
     var catAnim by remember { mutableStateOf<CatAnim?>(null) }
     var burst by remember { mutableIntStateOf(0) }
@@ -254,12 +257,12 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
         if (wide) {
             Row(Modifier.fillMaxSize().statusBarsPadding().then(hiddenModifier)) {
                 Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
-                    Header(now.hour, day, streak, entries.isNotEmpty(), p.dark, onToggleTheme, { settings = true }) { showHistory = true }
+                    Header(now.hour, day, streak, entries.isNotEmpty(), p.dark, playing, slosh, onToggleTheme, { settings = true }) { showHistory = true }
                     Box(Modifier.fillMaxWidth().height(artHeight), contentAlignment = Alignment.BottomCenter) {
                         VesselArt(p.buddy, progress, Modifier.padding(bottom = 8.dp).sizeIn(maxWidth = 220.dp, maxHeight = artHeight - 20.dp).semantics {
                             contentDescription = "${p.buddy.title}, ${percentOf(total, todayGoal)} percent full"
-                        }, slosh = slosh, layers = remember(entries, todayGoal, p.hydrationOverrides) { layersOf(entries, todayGoal, p) })
-                        RoamingCat(catAnim, mood = moodOf(p.copy(goalMl = todayGoal), total, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
+                        }, slosh = slosh, layers = remember(entries, todayGoal, p.hydrationOverrides) { layersOf(entries, todayGoal, p) }, playing = playing)
+                        RoamingCat(catAnim, mood = moodOf(p.copy(goalMl = todayGoal), total, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp), playing) {
                             dismissCatHint()
                             catAnim = if (awake(p)) CatAnim.Jump else CatAnim.Wake; slosh++
                         }
@@ -317,13 +320,13 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
         } else {
             Column(Modifier.widthIn(max = 640.dp).fillMaxSize().statusBarsPadding().then(hiddenModifier)) {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    item { Header(now.hour, day, streak, entries.isNotEmpty(), p.dark, onToggleTheme, { settings = true }) { showHistory = true } }
+                    item { Header(now.hour, day, streak, entries.isNotEmpty(), p.dark, playing, slosh, onToggleTheme, { settings = true }) { showHistory = true } }
                     item {
                         Box(Modifier.fillMaxWidth().height(artHeight), contentAlignment = Alignment.BottomCenter) {
                             VesselArt(p.buddy, progress, Modifier.padding(bottom = 8.dp).sizeIn(maxWidth = 220.dp, maxHeight = artHeight - 20.dp).semantics {
                                 contentDescription = "${p.buddy.title}, ${percentOf(total, todayGoal)} percent full"
-                            }, slosh = slosh, layers = remember(entries, todayGoal, p.hydrationOverrides) { layersOf(entries, todayGoal, p) })
-                            RoamingCat(catAnim, mood = moodOf(p.copy(goalMl = todayGoal), total, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp)) {
+                            }, slosh = slosh, layers = remember(entries, todayGoal, p.hydrationOverrides) { layersOf(entries, todayGoal, p) }, playing = playing)
+                            RoamingCat(catAnim, mood = moodOf(p.copy(goalMl = todayGoal), total, now), replayKey = slosh, onDone = { catAnim = null }, Modifier.padding(bottom = 8.dp), playing) {
                                 dismissCatHint()
                                 catAnim = if (awake(p)) CatAnim.Jump else CatAnim.Wake; slosh++
                             }
@@ -378,11 +381,11 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
                 )
             }
         }
-        androidx.compose.animation.AnimatedVisibility(showHistory,
+        androidx.compose.animation.AnimatedVisibility(historyPage,
             enter = slideInHorizontally(tween(380)) { it }, exit = slideOutHorizontally(tween(320)) { it }) {
             History(p, store, history, onChanged = { rev++; entries = store.today() }) { showHistory = false }
         }
-        androidx.compose.animation.AnimatedVisibility(settings,
+        androidx.compose.animation.AnimatedVisibility(settingsPage,
             enter = slideInHorizontally(tween(380)) { it }, exit = slideOutHorizontally(tween(320)) { it }) {
             SettingsPage(p, store, onProfile, onToggleTheme) { settings = false }
         }
@@ -403,7 +406,7 @@ fun Home(p: Profile, store: Store, onProfile: (Profile) -> Unit, onToggleTheme: 
 }
 
 @Composable
-private fun Header(hour: Int, day: LocalDate, streak: Int, loggedToday: Boolean, dark: Boolean, onToggleTheme: (Offset) -> Unit, openSettings: () -> Unit, openHistory: () -> Unit) {
+private fun Header(hour: Int, day: LocalDate, streak: Int, loggedToday: Boolean, dark: Boolean, playing: Boolean, wake: Int, onToggleTheme: (Offset) -> Unit, openSettings: () -> Unit, openHistory: () -> Unit) {
     val hello = when { hour < 5 -> "Up late"; hour < 12 -> "Good morning"; hour < 18 -> "Good afternoon"; else -> "Good evening" }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val haptic = LocalHapticFeedback.current
@@ -435,7 +438,7 @@ private fun Header(hour: Int, day: LocalDate, streak: Int, loggedToday: Boolean,
             shape = CircleShape, color = pillBg, border = BorderStroke(1.dp, pillBorder),
             interactionSource = src) {
             Row(Modifier.padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Flame(lit = loggedToday, Modifier.height(24.dp))
+                Flame(lit = loggedToday, Modifier.height(24.dp), playing, wake)
                 Spacer(Modifier.width(4.dp))
                 RollingNumber(streak, MaterialTheme.typography.titleMedium.copy(color = pillInk))
             }
